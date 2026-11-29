@@ -4,6 +4,13 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **`wb tools install pinentry` on a Mac without Homebrew now says how to get it.**
+  The stop used to read only "brew is required on macOS". On a host that has
+  workbench-distro it now names `wb tools install brew`; anywhere else it links
+  https://brew.sh.
+
 ## [0.5.2] - 2026-11-22
 
 ### Fixed

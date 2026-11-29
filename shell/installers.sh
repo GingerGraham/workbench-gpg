@@ -8,6 +8,19 @@
 # WORKBENCH_OS/WORKBENCH_DISTRO are workbench-core Core API platform facts
 # (contracts/core-api.md), replacing the precursor's DOTFILES_OS/DOTFILES_DISTRO.
 
+# _gpg_brew_missing — the stop message for a macOS install
+# that needs Homebrew. `wb tools install brew` comes from workbench-distro
+# (workbench-core D134), so it is named only on a host that has it; anywhere
+# else the message links Homebrew. workbench_tools_lookup is core's own tool
+# registry lookup, and is absent when this file is sourced outside `wb tools`.
+_gpg_brew_missing() {
+    if command -v workbench_tools_lookup &>/dev/null && workbench_tools_lookup brew &>/dev/null; then
+        log_error "brew is required on macOS. Install it with: wb tools install brew"
+    else
+        log_error "brew is required on macOS. Install Homebrew from https://brew.sh, then run this again."
+    fi
+}
+
 # GPG's passphrase-entry helper. Without it, gpg-agent fails key generation
 # and signing with "No pinentry". Common gap on minimal/WSL images. Installs
 # a terminal-capable frontend (curses/tty) — no GUI/display dependency.
@@ -38,7 +51,7 @@ _pinentry-install-arch() {
 }
 
 _pinentry-install-mac() {
-    command -v brew &>/dev/null || { log_error "brew is required on macOS"; return 1; }
+    command -v brew &>/dev/null || { _gpg_brew_missing; return 1; }
     if command -v pinentry-mac &>/dev/null; then
         brew upgrade pinentry-mac 2>/dev/null || true
     else
