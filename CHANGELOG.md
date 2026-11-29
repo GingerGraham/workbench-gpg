@@ -4,6 +4,8 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-11-29
+
 ### Changed
 
 - **`wb tools install pinentry` on a Mac without Homebrew now says how to get it.**
