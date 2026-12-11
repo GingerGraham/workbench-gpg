@@ -4,6 +4,8 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-11
+
 ### Fixed
 
 - **`wb tools install pinentry` no longer reports a failure on Linux after a
