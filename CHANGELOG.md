@@ -4,6 +4,13 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`wb tools install pinentry` no longer reports a failure on Linux after a
+  good install.** The install succeeded and logged the pinentry path, then
+  exited 1 because its final macOS-only hint was written as a `[[ … ]] &&`
+  test. Every Linux distro was affected; macOS was not.
+
 ## [0.5.4] - 2026-12-08
 
 ### Changed

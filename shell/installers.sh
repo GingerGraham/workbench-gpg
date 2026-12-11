@@ -107,14 +107,18 @@ install-pinentry() {
 
     _pinentry_ensure_generic
 
-    if command -v pinentry &>/dev/null; then
-        log_info "pinentry installed: $(command -v pinentry)"
-        [[ "${WORKBENCH_OS}" == "Mac" ]] && \
-            log_info "macOS: set 'pinentry-program $(command -v pinentry-mac)' in ~/.gnupg/gpg-agent.conf for Touch ID / keychain prompts"
-    else
+    if ! command -v pinentry &>/dev/null; then
         log_warn "pinentry not on PATH after install — check ~/.local/bin is in PATH"
         return 1
     fi
+
+    log_info "pinentry installed: $(command -v pinentry)"
+    # An `if`, not `[[ … ]] && …`: as the last command, a false test would
+    # become the function's exit code and fail the install on Linux.
+    if [[ "${WORKBENCH_OS}" == "Mac" ]]; then
+        log_info "macOS: set 'pinentry-program $(command -v pinentry-mac)' in ~/.gnupg/gpg-agent.conf for Touch ID / keychain prompts"
+    fi
+    return 0
 }
 
 installed-pinentry() {
