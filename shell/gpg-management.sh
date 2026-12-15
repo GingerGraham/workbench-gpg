@@ -330,7 +330,7 @@ EOF
     fps_before="$(gpg --list-secret-keys --with-colons 2>/dev/null \
         | awk -F: '$1=="fpr"{print $10}')"
 
-    local gpg_output gen_rc pinentry_retried=false
+    local gpg_output gen_rc pinentry_retried=false install_now
 
     while true; do
         gpg_output="$(gpg --full-generate-key --expert --batch "${param_file}" 2>&1)"
@@ -344,7 +344,6 @@ EOF
             echo
             log_error "Master key generation failed — no pinentry program is installed"
             log_warn "GPG needs pinentry to prompt for your passphrase"
-            local install_now
             _read_prompt "  Install pinentry now and retry? [Y/n]: " install_now
             install_now="${install_now:-y}"
             if [[ "$(_str_lower "${install_now}")" != "y" ]]; then
@@ -2192,7 +2191,7 @@ gpg-push-keyserver() {
         echo "    3)  Custom host or URL"
         echo
 
-        local ks_choice
+        local ks_choice custom_input
         while true; do
             _read_prompt "  Select keyserver (1-3, or q to quit): " ks_choice
             [[ "${ks_choice}" == "q" || "${ks_choice}" == "Q" ]] && {
@@ -2213,7 +2212,6 @@ gpg-push-keyserver() {
                     echo "  A bare hostname is tried over hkps:// first, falling back to"
                     echo "  hkp:// only if that fails. Enter a full hkps://... or hkp://..."
                     echo "  URL instead to use only that protocol."
-                    local custom_input
                     _read_prompt "  Keyserver hostname or URL: " custom_input
                     if resolve_output="$(_gpg_resolve_keyserver_candidates "${custom_input}")"; then
                         candidates=()
