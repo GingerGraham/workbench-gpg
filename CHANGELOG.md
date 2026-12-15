@@ -4,6 +4,8 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-15
+
 ### Fixed
 
 - **`gpg-push-github` and `gpg-push-gitlab` no longer list junk keys under
