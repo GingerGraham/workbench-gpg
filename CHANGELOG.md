@@ -4,6 +4,22 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`gpg-push-github` and `gpg-push-gitlab` no longer list junk keys under
+  zsh.** On a host with 4 signing keys the menu showed 13 entries; the extra
+  rows were `exp_formatted=...`, `first_uid='...'` and `label='...'`, and
+  choosing one would have passed that text to `gpg` as a key ID. zsh prints
+  `name=value` when a variable that is already local is declared again
+  without a value, and the key list declared three of them inside its loop.
+  `gpg-list-signing-keys` printed the same stray `u=...` and
+  `exp_formatted=...` lines between keys, and `gpg-push-keyserver` printed
+  `custom_input=...` when the custom-host prompt was re-entered after a bad
+  value. Bash was not affected. See `workbench-core`'s `docs/decisions-log.md`
+  D157.
+- **`gpg-list-signing-keys` no longer leaves `type`, `keyid`, `expiry`, `uid`
+  and `caps` behind as shell variables.**
+
 ## [0.5.5] - 2026-12-11
 
 ### Fixed

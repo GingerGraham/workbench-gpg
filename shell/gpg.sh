@@ -106,6 +106,10 @@ gpg-list-signing-keys() {
     local filter="${1:-}"
     local found=0
     local uids=()
+    # Declared once, here, not inside the loop below: zsh prints
+    # "name=value" when an already-local name is re-declared without a
+    # value, which is every iteration after the first (D157).
+    local type keyid expiry uid caps u exp_str exp_formatted
 
     echo
     echo "GPG signing keys available for use with git-add-project:"
@@ -134,7 +138,6 @@ gpg-list-signing-keys() {
 
                 # Apply email filter against collected UIDs
                 local matched_uids=()
-                local u
                 for u in ${uids[@]+"${uids[@]}"}; do
                     if [[ -z "${filter}" ]] || echo "${u}" | grep -qi "${filter}"; then
                         matched_uids+=("${u}")
@@ -143,9 +146,8 @@ gpg-list-signing-keys() {
                 [[ ${#matched_uids[@]} -eq 0 ]] && continue
 
                 # Format expiry — portable across GNU date (Linux) and BSD date (macOS)
-                local exp_str="no expiry"
+                exp_str="no expiry"
                 if [[ -n "${expiry}" && "${expiry}" != "0" ]]; then
-                    local exp_formatted
                     exp_formatted="$(date -d "@${expiry}" '+%Y-%m-%d' 2>/dev/null \
                         || date -r "${expiry}" '+%Y-%m-%d' 2>/dev/null \
                         || echo "${expiry}")"
@@ -213,6 +215,10 @@ gpg-github-keys() {
 _gpg_collect_signing_keys() {
     local type keyid expiry uid caps
     local -a uids=()
+    # Declared once, here, not inside the loop: under zsh a bare re-declare
+    # prints "name=value" to stdout, which the callers capture as extra
+    # key rows (D157).
+    local exp_str exp_formatted first_uid label
 
     while IFS=: read -r type _ _ _ keyid _ expiry _ _ uid _ caps _; do
         case "${type}" in
@@ -226,16 +232,14 @@ _gpg_collect_signing_keys() {
                 [[ "${caps}" != *s* ]] && continue
                 [[ ${#uids[@]} -eq 0 ]] && continue
 
-                local exp_str="no expiry"
+                exp_str="no expiry"
                 if [[ -n "${expiry}" && "${expiry}" != "0" ]]; then
-                    local exp_formatted
                     exp_formatted="$(date -d "@${expiry}" '+%Y-%m-%d' 2>/dev/null \
                         || date -r "${expiry}" '+%Y-%m-%d' 2>/dev/null \
                         || echo "${expiry}")"
                     exp_str="expires: ${exp_formatted}"
                 fi
 
-                local first_uid label
                 first_uid="$(_array_get uids 1)"
                 label="${first_uid}  [${exp_str}]"
                 [[ ${#uids[@]} -gt 1 ]] && label="${first_uid} (+$((${#uids[@]} - 1)) more)  [${exp_str}]"
