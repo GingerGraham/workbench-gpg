@@ -339,7 +339,7 @@ EOF
 
         [[ ${gen_rc} -eq 0 ]] && break
 
-        if [[ "${pinentry_retried}" == "false" ]] && echo "${gpg_output}" | grep -qi "no pinentry"; then
+        if [[ "${pinentry_retried}" == "false" ]] && grep -qi "no pinentry" <<< "${gpg_output}"; then
             pinentry_retried=true
             echo
             log_error "Master key generation failed — no pinentry program is installed"
@@ -1824,7 +1824,9 @@ gpg-push-github() {
 
     # ── Key selection ─────────────────────────────────────────────────────────
     if [[ -n "${selected_keyid}" ]]; then
-        if ! printf '%s\n' "${signing_keys}" | cut -f1 | grep -qx "${selected_keyid}"; then
+        local signing_ids
+        signing_ids="$(cut -f1 <<< "${signing_keys}")"
+        if ! grep -qx "${selected_keyid}" <<< "${signing_ids}"; then
             log_error "Key ID '${selected_keyid}' not found among local signing keys"
             log_error "Run gpg-list-signing-keys to see available keys"
             return 1
@@ -1904,7 +1906,7 @@ gpg-push-github() {
         log_info "for this entry — GPG always exports the full key block, this is expected."
     else
         log_warn "gh gpg-key add exited ${gh_exit}"
-        if echo "${gh_output}" | grep -qi "already exists\|duplicate\|already registered"; then
+        if grep -qi "already exists\|duplicate\|already registered" <<< "${gh_output}"; then
             log_warn "Key appears to already be registered on this GitHub account"
         else
             log_error "Upload failed: ${gh_output}"
@@ -1955,7 +1957,9 @@ gpg-push-gitlab() {
 
     # ── Key selection ─────────────────────────────────────────────────────────
     if [[ -n "${selected_keyid}" ]]; then
-        if ! printf '%s\n' "${signing_keys}" | cut -f1 | grep -qx "${selected_keyid}"; then
+        local signing_ids
+        signing_ids="$(cut -f1 <<< "${signing_keys}")"
+        if ! grep -qx "${selected_keyid}" <<< "${signing_ids}"; then
             log_error "Key ID '${selected_keyid}' not found among local signing keys"
             log_error "Run gpg-list-signing-keys to see available keys"
             return 1
@@ -2124,7 +2128,9 @@ gpg-push-keyserver() {
 
     # ── Key selection ─────────────────────────────────────────────────────────
     if [[ -n "${selected_keyid}" ]]; then
-        if ! printf '%s\n' "${signing_keys}" | cut -f1 | grep -qx "${selected_keyid}"; then
+        local signing_ids
+        signing_ids="$(cut -f1 <<< "${signing_keys}")"
+        if ! grep -qx "${selected_keyid}" <<< "${signing_ids}"; then
             log_error "Key ID '${selected_keyid}' not found among local signing keys"
             log_error "Run gpg-list-signing-keys to see available keys"
             return 1

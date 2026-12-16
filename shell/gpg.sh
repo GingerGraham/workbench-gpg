@@ -139,7 +139,7 @@ gpg-list-signing-keys() {
                 # Apply email filter against collected UIDs
                 local matched_uids=()
                 for u in ${uids[@]+"${uids[@]}"}; do
-                    if [[ -z "${filter}" ]] || echo "${u}" | grep -qi "${filter}"; then
+                    if [[ -z "${filter}" ]] || grep -qi "${filter}" <<< "${u}"; then
                         matched_uids+=("${u}")
                     fi
                 done

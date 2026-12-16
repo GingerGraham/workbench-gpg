@@ -4,6 +4,15 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- `gpg-list-signing-keys`, the pinentry retry in `gpg-create-key`, and
+  `gpg-push-github`, `gpg-push-gitlab` and `gpg-push-keyserver` could
+  occasionally report a match as missing on a slow machine, for example
+  "Key ID not found among local signing keys" for a key that is there. The
+  checks piped text into `grep -q`, which can quit early and break the pipe;
+  they now read the text directly.
+
 ## [0.6.0] - 2026-12-16
 
 ### Added
