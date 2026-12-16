@@ -16,13 +16,16 @@ Backup and restore use the password manager's command-line tool and `python3`. I
 
 ```sh
 wb tools install bw-cli
-bw login                                # first time only
-export BW_SESSION=$(bw unlock --raw)    # each new shell
+bw-unlock                               # each new shell
 ```
+
+`bw-unlock` comes from [workbench-security](https://github.com/GingerGraham/workbench-security/blob/main/docs/password-managers.md). It logs you in the first time, unlocks the vault after that, and sets `BW_SESSION` in the shell you run it in. Without workbench-security, run `bw login` once, then `export BW_SESSION=$(bw unlock --raw)` in each new shell.
+
+If the vault isn't unlocked when you run a `gpg-*-bitwarden` command in a terminal, and `bw-unlock` is there, the command offers to run it for you.
 
 `BW_SESSION` is a token that unlocks your whole vault. Every `gpg-*-bitwarden` function needs it in the current shell, and checks that the vault is unlocked before it does anything.
 
-workbench-gpg never stores it. You set it in the shell you are using, and it ends with that shell. Nothing is left on disk, and you unlock again in each new shell.
+workbench-gpg never stores it. It is set in the shell you are using, and it ends with that shell. Nothing is left on disk, and you unlock again in each new shell.
 
 If you install `bw` through npm, it needs the Node that nvm provides on your `PATH`. See [Languages](https://github.com/GingerGraham/workbench-devtools/blob/main/docs/languages.md).
 
@@ -37,6 +40,10 @@ op signin                        # not needed with the desktop app integration
 With the desktop app, turn on **Settings → Developer → Integrate with 1Password CLI**, then run any `op` command to authenticate. A service account token in `OP_SERVICE_ACCOUNT_TOKEN` also works.
 
 The 1Password functions take `--vault <name>` to choose a vault. Without it, `op` uses its default vault.
+
+#### On WSL
+
+In workbench shells on WSL, workbench-security makes `op` mean the Windows `op.exe`, so it signs in through the 1Password app on Windows. That has two limits: there is no `op run`, and there are no shell plugins. A script started outside a workbench shell uses the distro's Linux `op`, on purpose. That one signs in on its own, or uses a service account token in `OP_SERVICE_ACCOUNT_TOKEN`. [Password managers](https://github.com/GingerGraham/workbench-security/blob/main/docs/password-managers.md) in workbench-security has the details.
 
 ## What a backup stores
 
@@ -101,7 +108,7 @@ If you interrupt an export with Ctrl-C or close the terminal, plaintext key file
 Import the **subkeys only** item. There is no reason to put the master key on a daily machine, and a stolen laptop then exposes subkeys you can replace, not your identity.
 
 ```sh
-export BW_SESSION=$(bw unlock --raw)
+bw-unlock
 gpg-import-bitwarden "GPG Subkeys Only — [work-laptop]"
 gpg-trust <fingerprint>
 ```
@@ -113,11 +120,15 @@ gpg-import-1password "<the full item title, copied from 1Password>"
 gpg-trust <fingerprint>
 ```
 
-With no argument, `gpg-import-bitwarden` and `gpg-import-1password` list the items whose names contain `GPG`, then ask for a name.
+With no argument, `gpg-import-bitwarden` and `gpg-import-1password` list the items whose names contain `GPG`, numbered, with the folder or vault and the date each was last changed. Type a number to import that one, or some text to narrow the list, or `q` to quit.
 
-- Type the item's name, or enough of it to pick one item. The numbers in the list are only for reading. You cannot type a number.
-- For Bitwarden, the text you give is matched inside the names, and the **first** match is imported. If you have backups from several machines or several keys, add the bracketed qualifier or the email so the match is unique.
-- For 1Password, give the item title. If `op` does not find exactly one item for it, the command stops.
+With a name, or part of one:
+
+- an item whose name is exactly that is imported;
+- if only one item's name contains it, that item is imported, and named on screen;
+- if several do, you get the numbered list of those, and nothing is imported until you choose.
+
+An item ID works too. Matching part of a name ignores case. Without a terminal, several matches are listed with their IDs and the command fails, so a script never imports the wrong key.
 
 Copy the key passphrase from your password manager first. A box then reminds you that gpg will ask for it, and the prompt cannot be cancelled cleanly once it opens. The note goes straight into gpg and is never written to a file.
 
@@ -136,7 +147,7 @@ Your key is now ready for git. [Commit signing](https://github.com/GingerGraham/
 For a task that needs the master key, import the full secret key, do the work, back up again and remove it.
 
 ```sh
-export BW_SESSION=$(bw unlock --raw)
+bw-unlock
 gpg-import-bitwarden "GPG Secret Key — [work-laptop]"
 # ... the task: gpg-add-uid, gpg-extend-expiry, gpg-add-subkey ...
 gpg-export-bitwarden <fingerprint>

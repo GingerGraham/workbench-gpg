@@ -1,6 +1,57 @@
 # Key lifecycle
 
-This page covers what you do to a key after you create it: add an email address, add a subkey, extend expiry, rotate a subkey, revoke and trust. Every one of them follows the same loop.
+This page covers what you do to a key after you create it: audit it, add an email address, add a subkey, extend expiry, rotate a subkey, revoke and trust. Most changes follow the same loop.
+
+## Choosing a key
+
+A command that needs a key, and isn't given one, shows your keys in a numbered list. Type the number, or some text to narrow the list: part of an email address, a key ID or a fingerprint. Type `q` to quit, and nothing is changed. Without a terminal, pass the fingerprint as an argument.
+
+## Audit your keys
+
+```sh
+gpg-audit-keys           # your own keys
+gpg-audit-keys --all     # and other people's public keys on your keyring
+```
+
+It checks each primary key and subkey, and lists a verdict for each. It only reads, and never asks for your passphrase. The policy is as of December 2026, following the NSA advisory of 1 December 2026.
+
+| Verdict | Keys |
+|---|---|
+| `ok` | RSA 3072 or more; NIST P-384 and P-521; brainpoolP384r1 and brainpoolP512r1; Kyber composite encryption subkeys. |
+| `rotate` | Ed25519, Curve25519, Ed448, Curve448, NIST P-256, brainpoolP256r1, secp256k1 and RSA 2048. |
+| `weak` | RSA below 2048, DSA and Elgamal. |
+| `retired` | Revoked or expired. It isn't counted as flagged. |
+
+The 448-bit curves are marked lower priority than the 256-bit ones. An encryption subkey on a 256-bit curve is the urgent case, noted `exposed now`: something encrypted to it today could be recorded and decrypted later. The same applies to other people's keys that you encrypt to, which is what `--all` shows.
+
+The note column also says when a part is `offline` (its secret half isn't on this machine), on a `card`, or expiring within 60 days (`renew`, see [Extend expiry](#extend-expiry)).
+
+It exits with `0` when nothing is flagged, `1` when anything is `rotate` or `weak`, and `2` for a bad option or keys it couldn't read, so a script can use it.
+
+### Replace a flagged key
+
+The key `gpg-create-key` makes is Ed25519 with a Curve25519 encryption subkey, so an audit flags it. It doesn't offer another algorithm yet.
+
+**Only a subkey is flagged.** Add an RSA-4096 subkey, then retire the old one. Both need the master key, so follow [the loop](#the-loop). `gpg-audit-keys` prints the commands with your fingerprints:
+
+```sh
+gpg --quick-add-key <primary-fingerprint> rsa4096 sign 2y        # or: encr, auth
+gpg --quick-set-expire <primary-fingerprint> seconds=1 <old-subkey-fingerprint>
+```
+
+Keep the old encryption subkey's secret half: you need it to read what was encrypted to it. `gpg-rotate-subkey` makes a replacement on the same curves, so it doesn't help here.
+
+**The primary key is flagged.** A new subkey can't fix that, so you need a new key. Make one by hand:
+
+```sh
+gpg --quick-generate-key "You <you@example.com>" rsa4096 cert never
+gpg --quick-add-key <new-fingerprint> rsa4096 sign 2y
+gpg --quick-add-key <new-fingerprint> rsa4096 encr 2y
+```
+
+Then carry on from [What to do next](new-key.md#what-to-do-next). Move your git projects to the new signing subkey, and keep the old key until nothing needs it.
+
+In both cases, upload the public key again. See [Publishing](publishing.md).
 
 ## The loop
 
@@ -12,7 +63,7 @@ Most changes need the master key, and the master key is not on your daily machin
 4. **Remove** the master key from this machine.
 
 ```sh
-export BW_SESSION=$(bw unlock --raw)
+bw-unlock
 gpg-import-bitwarden "GPG Secret Key — [work-laptop]"      # 1. or: gpg-import-1password
 gpg-add-uid <fingerprint>                                   # 2. the change
 gpg-export-bitwarden <fingerprint>                          # 3. or: gpg-export-1password
@@ -30,11 +81,11 @@ Each function ends by printing the export and removal commands for your key.
 ## Add an email address (UID)
 
 ```sh
-gpg-add-uid                          # lists your master keys, asks which
+gpg-add-uid                          # lists your keys, asks which (Enter takes the first)
 gpg-add-uid <master-fingerprint>
 ```
 
-A UID is an identity on the key: a name and an email. See [UIDs](keys.md#uids). They always go on the master key. You cannot add one to a subkey, and the function lists master keys only for this reason.
+A UID is an identity on the key: a name and an email. See [UIDs](keys.md#uids). They always go on the master key. You cannot add one to a subkey, and the list shows master keys only for this reason.
 
 It asks for:
 

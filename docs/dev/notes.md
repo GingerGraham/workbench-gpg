@@ -28,6 +28,20 @@ Only the key ID goes to stdout, so `key="$(gpg-resolve-signing-key "${id}")"` is
 
 An empty input returns 0 with no output. A `0x` prefix is accepted, case does not matter, and the value printed for an already valid subkey is the input as given.
 
+## Choosing keys and items
+
+Every choice from a list goes through core's `workbench_pick` (D169), guarded with `command -v`, with a typed prompt where it is missing. An empty answer must never reach gpg: `gpg --list-keys ""` matches every key, so `_gpg_prompt_key_id` returns non-zero rather than printing nothing, and each caller returns on that.
+
+The key rows hide one cell that starts with the primary fingerprint and also holds the subkey fingerprints and other UIDs, so that any of them filters the list. The caller keeps the first word.
+
+The vault imports list items once, choose one, and read the note by ID. They never fall back to "the first match".
+
+`_gpg_bw_logged_in` offers `bw-unlock` (D170), from workbench-security, when it is defined. It must be called directly, not in `$( )`, so the session stays in the shell.
+
+## Key audit
+
+`gpg-audit-keys` is the GPG half of the key audits (D172); `ssh-audit-keys` in workbench-ssh is the other, with the same verdicts and layout. All the rules are in `_gpg_audit_policy`. The next change of policy is an edit there, to the table in [Key lifecycle](../lifecycle.md#audit-your-keys) and to the test table in `tests/check-gpg-audit-keys.sh`. GnuPG's Kyber algorithm ID is 8; GnuPG 2.4 can't make one, so that row is tested with a stub listing.
+
 ## Temporary files
 
 `gpg-create-key`, `gpg-push-github` and `gpg-push-gitlab` use `_gpg_tmp_new` and `_gpg_tmp_guard`. The guard saves the caller's `EXIT`, `INT` and `TERM` traps and restores them in `_gpg_tmp_release`, because this file is sourced into interactive shells. The `INT` trap removes the file but does not abort the function.

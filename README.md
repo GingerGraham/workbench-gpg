@@ -36,7 +36,7 @@ You use the subkeys every day. The master key only certifies them. You back the 
 ```sh
 gpg-create-key                    # a wizard: name, email, expiry, then the key set
 gpg-revoke <fingerprint>          # a revocation certificate, before you use the key anywhere
-export BW_SESSION=$(bw unlock --raw)
+bw-unlock                         # unlock Bitwarden (from workbench-security)
 gpg-export-bitwarden <fingerprint>   # back it up (gpg-export-1password for 1Password)
 gpg-remove-master <fingerprint>   # take the master key off this machine
 gpg-list-signing-keys you@example.com   # the [S] subkey ID to give to git
@@ -45,13 +45,15 @@ gpg-list-signing-keys you@example.com   # the [S] subkey ID to give to git
 ## Quick start: I already have a key in Bitwarden or 1Password
 
 ```sh
-export BW_SESSION=$(bw unlock --raw)
+bw-unlock                                 # for Bitwarden
 gpg-import-bitwarden "GPG Subkeys Only"   # gpg-import-1password for 1Password
 gpg-trust <fingerprint>                   # your own key gets ultimate trust
 gpg-list-signing-keys you@example.com     # the [S] subkey ID to give to git
 ```
 
-Import the subkeys-only item. There is no reason to put the master key on a daily machine.
+Import the subkeys-only item. There is no reason to put the master key on a daily machine. If several backups match, you choose from a numbered list.
+
+`bw-unlock` comes from workbench-security. Without it, see [Password managers](docs/password-managers.md#bitwarden).
 
 ## What it does
 
@@ -66,6 +68,10 @@ Public key, secret key, subkeys only, revocation certificate and optionally the 
 ### Keeps the key healthy
 
 Add an email address, extend expiry, rotate a subkey or revoke the key. Each is one short command, built around one loop: bring the master back, do the work, back up again, remove it. [Key lifecycle](docs/lifecycle.md) explains each task.
+
+### Audits your keys
+
+`gpg-audit-keys` says which keys and subkeys are still fine and which to replace, and changes nothing. [Key lifecycle](docs/lifecycle.md#audit-your-keys) explains the verdicts.
 
 ### Publishes the key
 
@@ -82,7 +88,7 @@ Upload the public key to GitHub, GitLab or a keyserver so others can verify what
 | [Keys explained](docs/keys.md) | You want to understand master keys, subkeys, UIDs, expiry and trust. | `wb module docs gpg keys` |
 | [Creating a key](docs/new-key.md) | You are making a key, or deciding between a dedicated key and one key with several emails. | `wb module docs gpg new-key` |
 | [Password managers](docs/password-managers.md) | You want to back up, or restore on a new machine. | `wb module docs gpg password-managers` |
-| [Key lifecycle](docs/lifecycle.md) | You need a new email, longer expiry or a new subkey. | `wb module docs gpg lifecycle` |
+| [Key lifecycle](docs/lifecycle.md) | You need a new email, longer expiry or a new subkey, or want to check your keys are still strong enough. | `wb module docs gpg lifecycle` |
 | [Publishing](docs/publishing.md) | You want GitHub, GitLab or others to verify your signatures. | `wb module docs gpg publishing` |
 | [Troubleshooting](docs/troubleshooting.md) | Something failed: pinentry, `GPG_TTY`, signing from an IDE, an interrupted command. | `wb module docs gpg troubleshooting` |
 | [Reference](docs/reference.md) | You want every function, alias, installer and file. | `wb module docs gpg reference` |
