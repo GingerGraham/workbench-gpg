@@ -72,7 +72,7 @@ gpg-remove-master <fingerprint>                             # 4.
 
 Import the item named `GPG Secret Key`, not `GPG Subkeys Only`. Only the first contains the master key. [Password managers](password-managers.md) explains the items and how the match works.
 
-Check `gpg-list-secret` first. If the master key is absent (`sec#`), these functions do not stop to tell you. gpg prints an error such as `No secret key` or `Secret parts of primary key are not available`. `gpg-add-uid` then reports `Failed to add UID`. The others carry on to their closing text and finish with a success status, so read the output above it. If you see that error, import the master key and run the command again.
+If the master key is absent (`sec#`), `gpg-add-subkey`, `gpg-extend-expiry` and `gpg-rotate-subkey` stop, say so and change nothing. `gpg-add-uid` does not check first. It asks its questions, and then gpg prints an error such as `No secret key` and `gpg-add-uid` reports `Failed to add UID`. Either way, import the master key and run the command again.
 
 Each of these functions asks for your passphrase through pinentry. A box warns you first, and the prompt cannot be cancelled cleanly once it opens. Have the passphrase ready.
 
@@ -206,7 +206,7 @@ It shows the key, and a box telling you to be sure of the backup. Without a back
 
 You are then asked two things. Whether you backed it up (`y`), and then to type `yes`. Anything else cancels.
 
-Run it only when `gpg-list-secret` shows `sec`. On a key that is already `sec#`, it goes through the same questions and then reports that the deletion failed.
+On a key that is already `sec#`, it says there is nothing to remove and changes nothing.
 
 ## Related
 
