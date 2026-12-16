@@ -22,7 +22,7 @@ It checks each primary key and subkey, and lists a verdict for each. It only rea
 | `weak` | RSA below 2048, DSA and Elgamal. |
 | `retired` | Revoked or expired. It isn't counted as flagged. |
 
-The 448-bit curves are marked lower priority than the 256-bit ones. An encryption subkey on a 256-bit curve is the urgent case: something encrypted to it today could be recorded and decrypted later. The same applies to other people's keys that you encrypt to, which is what `--all` shows.
+The 448-bit curves are marked lower priority than the 256-bit ones. An encryption subkey on a 256-bit curve is the urgent case, noted `exposed now`: something encrypted to it today could be recorded and decrypted later. The same applies to other people's keys that you encrypt to, which is what `--all` shows.
 
 The note column also says when a part is `offline` (its secret half isn't on this machine), on a `card`, or expiring within 60 days (`renew`, see [Extend expiry](#extend-expiry)).
 

@@ -168,8 +168,9 @@ audit_checks() {
     check "${SH}: ed25519 signing subkey is rotate" row_is "$(sub_fpr main "${ED}" 1)" sign rotate ed25519
     line="$(row "$(sub_fpr main "${ED}" 2)")"
     check "${SH}: cv25519 encryption subkey is rotate" contains "${line}" "encr	rotate	cv25519"
-    check "${SH}: ... with the exposure note" contains "${line}" "data encrypted to this today is the exposure that matters now"
-    check "${SH}: a signing subkey has no exposure note" lacks "$(row "$(sub_fpr main "${ED}" 1)")" "exposure"
+    check "${SH}: ... with the exposure note" contains "${line}" "exposed now"
+    check "${SH}: ... explained under the table" contains "${OUT}" "exposed now: what is encrypted to that key today"
+    check "${SH}: a signing subkey has no exposure note" lacks "$(row "$(sub_fpr main "${ED}" 1)")" "exposed"
     check "${SH}: a row carries the key's UID" contains "${line}" "Ed Owner <ed@example.com>"
     check "${SH}: RSA-3072 primary is ok" row_is "${RSA}" primary ok rsa3072
     check "${SH}: a primary with no expiry says never" contains "$(row "${RSA}")" "never"
@@ -213,6 +214,7 @@ audit_checks() {
     check "${SH}: ... no retired count" lacks "${OUT}" "retired"
     check "${SH}: ... no next steps" lacks "${OUT}" "Next steps"
     check "${SH}: ... and no NOTE column" lacks "${OUT}" "NOTE"
+    check "${SH}: ... nor the exposure line" lacks "${OUT}" "exposed now"
 
     RING=empty
     run 'gpg-audit-keys'

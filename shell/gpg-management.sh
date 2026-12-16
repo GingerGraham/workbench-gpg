@@ -2470,7 +2470,7 @@ _gpg_audit_policy() {
                 } else if (curve == "ed25519" || curve == "cv25519" || curve == "nistp256" ||
                            curve == "brainpoolp256r1" || curve == "secp256k1") {
                     if (index(part, "encr"))
-                        note = "data encrypted to this today is the exposure that matters now"
+                        note = "exposed now"
                 } else {
                     note = "curve not covered by the policy; check it"
                 }
@@ -2691,6 +2691,9 @@ gpg-audit-keys() {
         fi
         printf '\n'
         command cat "${tmp_dir}/summary"
+        if grep -q 'exposed now' "${tmp_dir}/table"; then
+            printf '%s\n' "exposed now: what is encrypted to that key today can be recorded and decrypted later."
+        fi
         # Only rotate and weak parts make next steps.
         if [[ -s "${tmp_dir}/steps" ]]; then
             rc=1
