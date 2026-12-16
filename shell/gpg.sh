@@ -509,6 +509,46 @@ gpg-agent-restart() {
     fi
 }
 
+# gpg-test-sign [key-id]
+# Signs a line of text with <key-id>, or, with none, the key git uses where
+# you are (user.signingkey), or gpg's default key. It asks for the
+# passphrase the way a commit would, so it is the quick check after a
+# pinentry change, and the way to save the passphrase in the macOS Keychain
+# with pinentry-mac. Nothing is written anywhere.
+gpg-test-sign() {
+    local key="${1:-}" from="" out rc
+    command -v gpg &>/dev/null || { log_error "gpg not found"; return 1; }
+    if [[ -z "${key}" ]]; then
+        key="$(git config --get user.signingkey 2>/dev/null)"
+        [[ -n "${key}" ]] && from=" (git's user.signingkey here)"
+    fi
+    case "${key}" in
+        ssh-*|sk-ssh-*|sk-ecdsa-*|ecdsa-sha2-*|key::*|*/*)
+            log_error "'${key}' is an SSH signing key${from}; gpg doesn't sign with it. Test it with a commit: git commit --allow-empty -m test"
+            return 1 ;;
+    esac
+    # Point pinentry at this terminal, as the passphrase gate does.
+    if [[ -t 0 ]]; then
+        GPG_TTY="$(tty)"
+        export GPG_TTY
+        gpg-connect-agent updatestartuptty /bye &>/dev/null || true
+    fi
+    if [[ -n "${key}" ]]; then
+        log_info "Signing a test message with ${key}${from}..."
+        out="$(printf 'workbench-gpg test\n' | gpg --clearsign --local-user "${key}" 2>&1 >/dev/null)"; rc=$?
+    else
+        log_info "Signing a test message with gpg's default key..."
+        out="$(printf 'workbench-gpg test\n' | gpg --clearsign 2>&1 >/dev/null)"; rc=$?
+    fi
+    if [[ "${rc}" -eq 0 ]]; then
+        log_info "Signing works${key:+ with ${key}}"
+        return 0
+    fi
+    printf '%s\n' "${out}" >&2
+    log_error "Signing failed. Check the pinentry: gpg-agent-pinentry (and the Troubleshooting page: wb module docs gpg troubleshooting)"
+    return 1
+}
+
 # gpg-agent-forget
 # Forgets all cached passphrases without restarting the agent.
 gpg-agent-forget() {

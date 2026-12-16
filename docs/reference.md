@@ -57,6 +57,8 @@ Every function, alias, installer, setting and file in workbench-gpg. The concept
 |---|---|---|
 | `gpg-agent-restart` | Stops and restarts the gpg agent, and sets `GPG_TTY`. | [Troubleshooting](troubleshooting.md#the-agent-holds-an-old-state) |
 | `gpg-agent-forget` | Clears cached passphrases without restarting the agent. | [Troubleshooting](troubleshooting.md#the-agent-holds-an-old-state) |
+| `gpg-agent-pinentry [path] [--replace]` | Shows which pinentry gpg-agent uses. With a path, sets it in `gpg-agent.conf`, only when none is set unless you add `--replace`. | [Troubleshooting](troubleshooting.md#signing-from-an-ide-or-gui-client) |
+| `gpg-test-sign [key-id]` | Signs a test line, with git's `user.signingkey` where you are when you give no key. Asks for the passphrase as a commit would. | [Troubleshooting](troubleshooting.md#signing-from-an-ide-or-gui-client) |
 | `gpg-card-status` | Shows the status of a smartcard or YubiKey. | [Troubleshooting](troubleshooting.md#smartcards-and-yubikeys) |
 
 `get-gpg-functions` lists these, and `wb functions` shows the same. A function whose tool is missing is listed under "available once tooling is installed". The vault functions need `bw` or `op`, and `python3`. The publish functions need `gh` or `glab`, and `gpg`. The rest need `gpg`, and the agent functions need `gpgconf`.
@@ -85,7 +87,7 @@ Run installers with `wb tools install <name>`. They are never loaded into your s
 
 | Name | What it installs | How |
 |---|---|---|
-| `pinentry` (the function is `install-pinentry`) | A terminal pinentry, the program that asks for your passphrase. | Your system's package manager, run as root through the elevation command workbench finds. On macOS, Homebrew. Nothing is downloaded from anywhere else. [Troubleshooting](troubleshooting.md#no-pinentry) lists the packages. |
+| `pinentry` (the function is `install-pinentry`) | A terminal pinentry, the program that asks for your passphrase. On macOS, `pinentry-mac`, and in a terminal an offer to set it in `gpg-agent.conf`. | Your system's package manager, run as root through the elevation command workbench finds. On macOS, Homebrew. Nothing is downloaded from anywhere else. [Troubleshooting](troubleshooting.md#no-pinentry) lists the packages. |
 
 `bw-cli` and `op-cli` come from workbench-security, and `gh` and `glab` from workbench-git.
 
@@ -110,6 +112,7 @@ workbench-gpg has no settings of its own. It reads these:
 | `~/.local/bin/pinentry` | A link to a pinentry frontend, made only if no `pinentry` command was on your `PATH`. | Made by the installer. |
 | `wb-gpg.XXXXXX` under `$XDG_RUNTIME_DIR`, `/dev/shm` or `$TMPDIR` | A temporary folder for the vault exports. Removed when the function ends. | See [Troubleshooting](troubleshooting.md#gpg-export-bitwarden-and-gpg-export-1password). |
 | A temporary file in `$TMPDIR` or `/tmp` | Used by `gpg-create-key` and the push functions. Removed when they end. | See [Troubleshooting](troubleshooting.md#interrupting-a-command-with-ctrl-c). |
-| `~/.gnupg/gpg-agent.conf` | Yours. workbench-gpg never writes it. | |
+| `~/.gnupg/gpg-agent.conf` | Yours. workbench-gpg writes it only when you run `gpg-agent-pinentry` with a path, or say yes to `wb tools install pinentry`'s offer on macOS: one `pinentry-program` line between `# >>> workbench-gpg: pinentry` markers, after a backup. | Never changed by an update. |
+| `~/.gnupg/gpg-agent.conf.workbench-<date>.bak` | The file as it was before `gpg-agent-pinentry` changed it. | Yours to keep or delete. |
 
 Your keyring and trust database are gpg's own and are changed only by the functions above.

@@ -4,6 +4,35 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **`gpg-agent-pinentry [path] [--replace]`** shows which pinentry gpg-agent
+  uses, or sets one in `gpg-agent.conf`. On macOS, Homebrew's gnupg uses a
+  terminal pinentry, so signing from an IDE, a GUI client or a script failed
+  with `Inappropriate ioctl for device`. With a path, it writes one
+  `pinentry-program` line between marker comments, after a timestamped
+  backup, and stops the agent so the next gpg command reads it. If the file
+  already names another pinentry it says so and changes nothing, unless you
+  add `--replace`, which comments the old line out. It is registered in the
+  `tools` tier. See `workbench-core`'s `docs/decisions-log.md` D162.
+- **`gpg-test-sign [key-id]`** signs a test line, with git's `user.signingkey`
+  where you run it when you give no key, and asks for the passphrase as a
+  commit would. It refuses an SSH signing key. It is the quick check after a
+  pinentry change.
+- **A new troubleshooting section, "Signing from an IDE or GUI client"**, with
+  the pinentry to use on macOS, GNOME and KDE, and how to undo the change.
+
+### Changed
+
+- **`wb tools install pinentry` on macOS offers to set `pinentry-mac` for
+  gpg-agent.** It asks only when it can reach a terminal and `gpg-agent.conf`
+  names no pinentry. Otherwise it prints the `gpg-agent-pinentry` command. The
+  offer never fails the install. This replaces the earlier note that
+  workbench-gpg never writes `gpg-agent.conf`: it writes it only when you ask.
+- **The troubleshooting page's "Signing stops working" section** points at
+  `gpg-test-sign` and at a global `gpg.format = ssh` from 1Password's commit
+  signing, which hands a GPG key to the SSH signer.
+
 ## [0.5.6] - 2026-12-15
 
 ### Fixed
