@@ -2,14 +2,15 @@
 #
 # Ecosystem module (workbench-core ARCHITECTURE.md §2/§3): GPG key lifecycle
 # management. Meaningless standalone — depends on workbench-core's loader,
-# Core API (elevation/_read_prompt/_str_lower, platform facts).
+# Core API (elevation/_read_prompt/_str_lower, workbench_pick,
+# workbench_table, platform facts).
 #
 # See contracts/manifest-spec.md (in workbench-core) for the full field
 # reference.
 version: 2
 branch: main
 
-core_api: ">=1.10 <2.0"
+core_api: ">=1.17 <2.0"
 sync:
   enabled: true
 

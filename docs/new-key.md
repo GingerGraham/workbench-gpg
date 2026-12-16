@@ -69,7 +69,7 @@ It is saved to `~/.gnupg/revocations/<fingerprint>-revocation.asc`. Make it now,
 To Bitwarden or 1Password. The backup includes the revocation certificate.
 
 ```sh
-export BW_SESSION=$(bw unlock --raw)
+bw-unlock                               # for Bitwarden
 gpg-export-bitwarden <fingerprint>      # or: gpg-export-1password <fingerprint>
 ```
 

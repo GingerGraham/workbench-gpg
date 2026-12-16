@@ -160,10 +160,11 @@ The listing shows `sec#`, so the master key is not on this machine. Adding a UID
 
 | Message | What to do |
 |---|---|
-| `BW_SESSION is not set` or `Bitwarden vault is not unlocked` | Run `export BW_SESSION=$(bw unlock --raw)` in this shell. |
+| `BW_SESSION is not set` or `Bitwarden vault is not unlocked` | Run `bw-unlock` in this shell. The message names the command to use if workbench-security isn't installed. |
 | `Bitwarden CLI (bw) is not installed` | `wb tools install bw-cli`. |
 | `1Password CLI is not authenticated` | Turn on **Settings → Developer → Integrate with 1Password CLI** in the desktop app, or set `OP_SERVICE_ACCOUNT_TOKEN`. |
 | `No matching note found or note is empty` | Check the name. Run the import with no argument to list items that contain `GPG`. |
+| `No terminal to ask on` | A command had to ask which key or item you mean. Pass the fingerprint, key ID, full item name or item ID as an argument. |
 | `Bitwarden backup INCOMPLETE` | Do not remove the master key. Fix the cause, such as a locked vault, and run the export again. It updates items, it does not duplicate them. |
 
 See [Password managers](password-managers.md).

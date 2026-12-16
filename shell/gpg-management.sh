@@ -42,6 +42,7 @@
 #   gpg-trust             Set owner trust level on a key
 #   gpg-push-github       Push a signing key to the authenticated GitHub account
 #   gpg-push-keyserver    Publish a signing key to a keyserver
+#   gpg-audit-keys        Say which keys to replace, against a dated policy
 
 # ── Function availability predicates ──────────────────────────────────────────
 # Consumed automatically by _get_functions_in/_get_aliases_in
@@ -55,14 +56,11 @@
 # The vault functions build their JSON with python3. Install names are
 # workbench-security's (bw-cli, op-cli).
 _gpg_bw_ready()        { command -v bw &>/dev/null && command -v gpg &>/dev/null && command -v python3 &>/dev/null; }
-_gpg_op_export_ready() { command -v op &>/dev/null && command -v gpg &>/dev/null && command -v python3 &>/dev/null; }
-_gpg_op_import_ready() { command -v op &>/dev/null && command -v gpg &>/dev/null; }
+_gpg_op_ready()        { command -v op &>/dev/null && command -v gpg &>/dev/null && command -v python3 &>/dev/null; }
 _wb_alias_availability --needs "bw (Bitwarden CLI), gpg and python3" --install bw-cli \
     _gpg_bw_ready gpg-export-bitwarden gpg-import-bitwarden
 _wb_alias_availability --needs "op (1Password CLI), gpg and python3" --install op-cli \
-    _gpg_op_export_ready gpg-export-1password
-_wb_alias_availability --needs "op (1Password CLI) and gpg" --install op-cli \
-    _gpg_op_import_ready gpg-import-1password
+    _gpg_op_ready gpg-export-1password gpg-import-1password
 
 # Every other function in this file needs gpg itself. This file has no
 # load-time guard of its own (unlike gpg.sh) — these functions are always
@@ -73,7 +71,7 @@ _wb_alias_availability --needs "op (1Password CLI) and gpg" --install op-cli \
 _wb_declare_availability gpg gpg-create-key gpg-add-uid gpg-remove-master \
     gpg-add-subkey gpg-extend-expiry gpg-rotate-subkey gpg-revoke \
     gpg-export gpg-export-master gpg-export-subkeys gpg-import gpg-trust \
-    gpg-push-keyserver
+    gpg-push-keyserver gpg-audit-keys
 
 # ── Portability helpers ───────────────────────────────────────────────────────
 
@@ -173,24 +171,45 @@ _gpg_require_bw() {
     fi
 }
 
+# _gpg_bw_unlock_cmd — the command that unlocks the vault in this shell.
+# bw-unlock comes from workbench-security.
+_gpg_bw_unlock_cmd() {
+    if command -v bw-unlock &>/dev/null; then
+        printf '%s\n' 'bw-unlock'
+    else
+        # shellcheck disable=SC2016  # printed for the user to run
+        printf '%s\n' 'export BW_SESSION=$(bw unlock --raw)'
+    fi
+}
+
+# Returns 0 when the vault is unlocked. Otherwise, with bw-unlock and a
+# terminal, offers to unlock it here; if not, says what to run. Call it
+# directly, never in $( ), or the BW_SESSION bw-unlock exports is lost.
 _gpg_bw_logged_in() {
+    local bw_status="" answer=""
+
     if [[ -z "${BW_SESSION:-}" ]]; then
         log_error "BW_SESSION is not set"
-        log_error "Run: export BW_SESSION=\$(bw unlock --raw)"
-        return 1
-    fi
-
-    # Portable extraction — grep -P (PCRE lookbehind) is GNU-only and
-    # errors on BSD grep (macOS default). sed's basic capture-group syntax
-    # works identically on both.
-    local bw_status
-    bw_status="$(bw status 2>/dev/null | sed -n 's/.*"status":"\([^"]*\)".*/\1/p')"
-
-    if [[ "${bw_status}" != "unlocked" ]]; then
+    else
+        # Portable extraction — grep -P (PCRE lookbehind) is GNU-only and
+        # errors on BSD grep (macOS default). sed's basic capture-group
+        # syntax works identically on both.
+        bw_status="$(bw status 2>/dev/null | sed -n 's/.*"status":"\([^"]*\)".*/\1/p')"
+        [[ "${bw_status}" == "unlocked" ]] && return 0
         log_error "Bitwarden vault is not unlocked (status: ${bw_status:-unknown})"
-        log_error "Run: export BW_SESSION=\$(bw unlock --raw)"
-        return 1
     fi
+
+    if command -v bw-unlock &>/dev/null && _wb_have_tty; then
+        _read_prompt "  Unlock Bitwarden now? [Y/n]: " answer
+        case "${answer}" in
+            ''|y|Y|yes|Yes|YES)
+                bw-unlock
+                return $?
+                ;;
+        esac
+    fi
+    log_error "Run: $(_gpg_bw_unlock_cmd)"
+    return 1
 }
 
 # ── 1Password CLI preflight helpers ──────────────────────────────────────────
@@ -218,19 +237,140 @@ _gpg_op_logged_in() {
     fi
 }
 
-# Prompt for a key ID using a numbered selection list.
-# Lists master secret keys with fingerprint, UIDs, and expiry.
-# Writes display output to stderr; returns the fingerprint via stdout.
+_gpg_require_python3() {
+    if ! command -v python3 &>/dev/null; then
+        log_error "python3 is not installed; the vault functions need it"
+        return 1
+    fi
+}
+
+# ── Choosing a key ────────────────────────────────────────────────────────────
+
+# ymd(epoch) for awk, in UTC as gpg prints dates. BSD awk has no strftime,
+# and one date(1) call per key would differ between GNU and BSD.
+_GPG_AWK_YMD='
+function ymd(t,    z, era, doe, yoe, doy, mp, y, m, d) {
+    z = int(t / 86400) + 719468
+    era = int(z / 146097)
+    doe = z - era * 146097
+    yoe = int((doe - int(doe / 1460) + int(doe / 36524) - int(doe / 146096)) / 365)
+    y = yoe + era * 400
+    doy = doe - (365 * yoe + int(yoe / 4) - int(yoe / 100))
+    mp = int((5 * doy + 2) / 153)
+    d = doy - int((153 * mp + 2) / 5) + 1
+    m = mp < 10 ? mp + 3 : mp - 9
+    if (m <= 2) y++
+    return sprintf("%04d-%02d-%02d", y, m, d)
+}
+'
+
+# _gpg_secret_key_rows
+# One TAB-separated row per secret key: UID, key ID, created, expires, and a
+# last cell that starts with the primary fingerprint. The rest of that cell
+# is the subkey fingerprints and the other UIDs, so typing any of them in the
+# picker finds the key; the caller keeps only the first word.
+_gpg_secret_key_rows() {
+    gpg --list-secret-keys --with-colons 2>/dev/null | awk -F: "${_GPG_AWK_YMD}"'
+        function flush() {
+            if (fpr == "") return
+            if (shown == "") shown = "(no user ID)"
+            if (uids > 1) shown = shown " (+" (uids - 1) " more)"
+            printf "%s\t%s\t%s\t%s\t%s%s\n", shown, keyid, ymd(created), expires, fpr, others
+        }
+        $1 == "sec" {
+            flush()
+            keyid = $5; created = $6; fpr = ""; shown = ""; others = ""; uids = 0
+            expires = ($2 == "r") ? "revoked" : (($7 == "" || $7 == "0") ? "never" : ymd($7))
+            want = "primary"
+            next
+        }
+        $1 == "ssb" { want = "sub"; next }
+        $1 == "fpr" {
+            if (want == "primary") fpr = $10
+            else if (want == "sub") others = others " " $10
+            want = ""
+            next
+        }
+        $1 == "uid" {
+            uid = $10
+            gsub(/\\x3a/, ":", uid)
+            uids++
+            if (shown == "" && $2 != "r") shown = uid
+            else others = others " " uid
+        }
+        END { flush() }'
+}
+
+# _gpg_prompt_key_id [<prompt>] [<default-row>]
+# Asks which secret key to use and prints its fingerprint. Messages go to
+# stderr. Returns 1, printing nothing, when the user gives up or there is no
+# terminal. Every caller must stop on that: gpg reads an empty key ID as
+# "every key".
 _gpg_prompt_key_id() {
-    local prompt_label="${1:-Key ID or fingerprint}"
-    echo >&2
-    log_info "Available secret keys:" >&2
-    gpg --list-secret-keys --keyid-format long --with-fingerprint 2>/dev/null \
-        | sed '/Key fingerprint/{s/[[:space:]]//g; s/Keyfingerprint=/ Key fingerprint = /}' >&2
-    echo >&2
-    local key_id
-    _read_prompt "  ${prompt_label}: " key_id
-    echo "${key_id}"
+    local prompt_label="${1:-Key ID or fingerprint}" default_row="${2:-}"
+    local rows="" key_id="" rc=0
+
+    if command -v workbench_pick &>/dev/null && command -v workbench_table &>/dev/null; then
+        rows="$(_gpg_secret_key_rows)"
+        if [[ -z "${rows}" ]]; then
+            log_error "No secret keys found. Run gpg-create-key to create one." >&2
+            return 1
+        fi
+        # The ${default_row:+...} pair passes --default only when there is one.
+        key_id="$(
+            { printf 'UID\tKEY ID\tCREATED\tEXPIRES\tFINGERPRINT\n'; printf '%s\n' "${rows}"; } \
+                | workbench_pick --prompt "${prompt_label}" --value-column 5 --hide-value \
+                    ${default_row:+--default} ${default_row:+"${default_row}"}
+        )" || rc=$?
+        key_id="${key_id%% *}"
+    else
+        echo >&2
+        log_info "Available secret keys:" >&2
+        gpg --list-secret-keys --keyid-format long --with-fingerprint 2>/dev/null \
+            | sed '/Key fingerprint/{s/[[:space:]]//g; s/Keyfingerprint=/ Key fingerprint = /}' >&2
+        echo >&2
+        if _wb_have_tty; then
+            _read_prompt "  ${prompt_label} (q to quit): " key_id
+            [[ "${key_id}" == "q" || "${key_id}" == "Q" ]] && key_id=""
+        else
+            rc=3
+        fi
+    fi
+
+    if [[ ${rc} -eq 3 ]]; then
+        log_error "No terminal to ask on. Pass the key fingerprint as an argument." >&2
+        return 1
+    fi
+    if [[ ${rc} -ne 0 || -z "${key_id}" ]]; then
+        log_info "No key chosen; nothing changed" >&2
+        return 1
+    fi
+    printf '%s\n' "${key_id}"
+}
+
+# _gpg_pick_signing_key <rows>
+# Asks which signing key to publish. <rows> is _gpg_collect_signing_keys'
+# output. Prints the key ID. Returns 1 when the user quits, 2 for a key ID
+# that isn't listed, and 3 with no terminal.
+_gpg_pick_signing_key() {
+    local keys="$1" key_id="" key_ids=""
+
+    if command -v workbench_pick &>/dev/null && command -v workbench_table &>/dev/null; then
+        { printf 'KEY ID\tUID\n'; printf '%s\n' "${keys}"; } \
+            | workbench_pick --prompt "Select key"
+        return $?
+    fi
+
+    _wb_have_tty || return 3
+    printf '%s\n' "${keys}" >&2
+    _read_prompt "  Key ID (q to quit): " key_id
+    case "${key_id}" in ''|q|Q) return 1 ;; esac
+    key_ids="$(cut -f1 <<< "${keys}")"
+    if ! grep -qxF -- "${key_id}" <<< "${key_ids}"; then
+        log_error "Key ID '${key_id}' is not in the list" >&2
+        return 2
+    fi
+    printf '%s\n' "${key_id}"
 }
 
 # ── Key creation ──────────────────────────────────────────────────────────────
@@ -450,54 +590,7 @@ gpg-add-uid() {
     echo "═══════════════════════════════════════════════════════════"
 
     if [[ -z "${fp}" ]]; then
-        local -a fps=()
-        local -a labels=()
-        local i=1
-        echo
-        log_info "Available keys:"
-        echo
-
-        # Parse --with-colons: only collect sec (master) records, not ssb/subkeys
-        local cur_fp="" cur_uid=""
-        while IFS=: read -r type _ _ _ _ _ _ _ _ uid _ _; do
-            case "${type}" in
-                sec)
-                    cur_fp=""
-                    cur_uid=""
-                    ;;
-                fpr)
-                    # First fpr after sec is the master key fingerprint
-                    if [[ -z "${cur_fp}" ]]; then
-                        cur_fp="${uid}"   # fpr field 10 is the fingerprint
-                    fi
-                    ;;
-                uid)
-                    if [[ -z "${cur_uid}" && -n "${cur_fp}" ]]; then
-                        cur_uid="${uid}"
-                        fps+=("${cur_fp}")
-                        labels+=("${cur_uid}")
-                        printf "  %d.  %s\n      Fingerprint: %s\n\n" \
-                            "${i}" "${cur_uid}" "${cur_fp}"
-                        (( i++ ))
-                    fi
-                    ;;
-            esac
-        done < <(gpg --list-secret-keys --with-colons 2>/dev/null)
-
-        if [[ ${#fps[@]} -eq 0 ]]; then
-            log_error "No secret keys found. Run gpg-create-key to create one."
-            return 1
-        fi
-
-        local selection
-        _read_prompt "  Select key number [1]: " selection
-        selection="${selection:-1}"
-        if ! [[ "${selection}" =~ ^[0-9]+$ ]] || \
-        [[ "${selection}" -lt 1 || "${selection}" -gt ${#fps[@]} ]]; then
-            log_error "Invalid selection"
-            return 1
-        fi
-        fp="$(_array_get fps "${selection}")"
+        fp="$(_gpg_prompt_key_id "Key to add a UID to" 1)" || return 1
     fi
 
     _gpg_require_key "${fp}" || return 1
@@ -615,7 +708,7 @@ gpg-remove-master() {
     echo "═══════════════════════════════════════════════════════════════════"
 
     if [[ -z "${fp}" ]]; then
-        fp="$(_gpg_prompt_key_id "Master key fingerprint")"
+        fp="$(_gpg_prompt_key_id "Master key fingerprint")" || return 1
     fi
     _gpg_require_key "${fp}" || return 1
 
@@ -689,7 +782,7 @@ gpg-remove-master() {
     log_info "The 'sec#' marker confirms the master secret is no longer stored locally."
     echo
     echo "  To restore the master key when needed:"
-    echo "    export BW_SESSION=\$(bw unlock --raw)"
+    echo "    $(_gpg_bw_unlock_cmd)"
     echo "    gpg-import-bitwarden"
     echo "  or:"
     echo "    gpg-import <path-to-backup.asc>"
@@ -713,7 +806,7 @@ gpg-add-subkey() {
     local fp="${1:-}" type="${2:-}" expiry="${3:-}"
 
     if [[ -z "${fp}" ]]; then
-        fp="$(_gpg_prompt_key_id "Master key fingerprint")"
+        fp="$(_gpg_prompt_key_id "Master key fingerprint")" || return 1
     fi
     _gpg_require_key "${fp}" || return 1
 
@@ -774,7 +867,7 @@ gpg-extend-expiry() {
     local fp="${1:-}" expiry="${2:-}"
 
     if [[ -z "${fp}" ]]; then
-        fp="$(_gpg_prompt_key_id "Key fingerprint to extend")"
+        fp="$(_gpg_prompt_key_id "Key fingerprint to extend")" || return 1
     fi
     _gpg_require_key "${fp}" || return 1
 
@@ -822,7 +915,7 @@ gpg-rotate-subkey() {
     local master_fp="${1:-}" subkey_fp="${2:-}" type="${3:-}" expiry="${4:-2y}"
 
     if [[ -z "${master_fp}" ]]; then
-        master_fp="$(_gpg_prompt_key_id "Master key fingerprint")"
+        master_fp="$(_gpg_prompt_key_id "Master key fingerprint")" || return 1
     fi
     _gpg_require_key "${master_fp}" || return 1
 
@@ -845,6 +938,7 @@ gpg-rotate-subkey() {
             | awk -F: '/^ssb/ { want = 1; next } /^fpr/ && want { print "  " $10; want = 0 } /^sec/ { want = 0 }'
         echo
         _read_prompt "  Subkey fingerprint to retire: " subkey_fp
+        [[ -z "${subkey_fp}" ]] && { log_error "No subkey given; nothing changed"; return 1; }
     fi
 
     if [[ -z "${type}" ]]; then
@@ -890,7 +984,7 @@ gpg-revoke() {
     local fp="${1:-}" apply="${2:-}"
 
     if [[ -z "${fp}" ]]; then
-        fp="$(_gpg_prompt_key_id "Key fingerprint to revoke")"
+        fp="$(_gpg_prompt_key_id "Key fingerprint to revoke")" || return 1
     fi
     _gpg_require_key "${fp}" || return 1
 
@@ -940,7 +1034,7 @@ gpg-export() {
     local fp="${1:-}" output_dir="${2:-${HOME}}"
 
     if [[ -z "${fp}" ]]; then
-        fp="$(_gpg_prompt_key_id "Key fingerprint to export")"
+        fp="$(_gpg_prompt_key_id "Key fingerprint to export")" || return 1
     fi
     _gpg_require_key "${fp}" || return 1
 
@@ -977,7 +1071,7 @@ gpg-export-master() {
     local fp="${1:-}" output_dir="${2:-${HOME}}"
 
     if [[ -z "${fp}" ]]; then
-        fp="$(_gpg_prompt_key_id "Master key fingerprint")"
+        fp="$(_gpg_prompt_key_id "Master key fingerprint")" || return 1
     fi
     _gpg_require_key "${fp}" || return 1
 
@@ -1007,7 +1101,7 @@ gpg-export-subkeys() {
     local fp="${1:-}" output_dir="${2:-${HOME}}"
 
     if [[ -z "${fp}" ]]; then
-        fp="$(_gpg_prompt_key_id "Master key fingerprint")"
+        fp="$(_gpg_prompt_key_id "Master key fingerprint")" || return 1
     fi
     _gpg_require_key "${fp}" || return 1
 
@@ -1156,7 +1250,7 @@ with open(out_path, "w") as out:
 # distinct and never clobber each other on upsert.
 # Use --name to override the qualifier when the hostname is not meaningful.
 #
-# Requires: bw CLI, BW_SESSION set (run: export BW_SESSION=$(bw unlock --raw))
+# Requires: bw CLI and an unlocked vault (bw-unlock, from workbench-security).
 #
 # Usage:
 #   gpg-export-bitwarden <fingerprint>
@@ -1179,7 +1273,7 @@ gpg-export-bitwarden() {
     _gpg_bw_logged_in || return 1
 
     if [[ -z "${fp}" ]]; then
-        fp="$(_gpg_prompt_key_id "Key fingerprint to back up")"
+        fp="$(_gpg_prompt_key_id "Key fingerprint to back up")" || return 1
     fi
     _gpg_require_key "${fp}" || return 1
 
@@ -1401,7 +1495,7 @@ gpg-export-1password() {
     _gpg_op_logged_in || return 1
 
     if [[ -z "${fp}" ]]; then
-        fp="$(_gpg_prompt_key_id "Key fingerprint to back up")"
+        fp="$(_gpg_prompt_key_id "Key fingerprint to back up")" || return 1
     fi
     _gpg_require_key "${fp}" || return 1
 
@@ -1600,42 +1694,144 @@ gpg-import() {
     gpg --list-secret-keys --keyid-format long
 }
 
+# _gpg_vault_item_rows <query> [<bitwarden folders JSON>]
+# stdin: the JSON from 'bw list items' or 'op item list --format json'.
+# Prints NAME, FOLDER or VAULT, UPDATED and ID, TAB-separated, one item per
+# line. With no query: the items with GPG in their name. With one: the items
+# whose name or ID is exactly that, or else those whose name contains it,
+# ignoring case.
+_gpg_vault_item_rows() {
+    PYTHONIOENCODING=utf-8 python3 -c '
+import json, sys
+query = sys.argv[1]
+try:
+    folders = dict((f.get("id"), f.get("name")) for f in json.loads(sys.argv[2] or "[]"))
+except (ValueError, AttributeError):
+    folders = {}
+
+def name(item):
+    return item.get("title") or item.get("name") or ""
+
+def row(item):
+    if "title" in item:
+        place = (item.get("vault") or {}).get("name")
+        updated = item.get("updated_at")
+    else:
+        place = folders.get(item.get("folderId"))
+        updated = item.get("revisionDate")
+    cells = [name(item), place or "", (updated or "")[:10], item.get("id") or ""]
+    return "\t".join(c.replace("\t", " ").replace("\r", " ").replace("\n", " ") for c in cells)
+
+# Bitwarden lists the note with the item, so items without one (the
+# passphrase Login items) are left out. 1Password is asked for notes only.
+items = [i for i in json.load(sys.stdin) if "title" in i or i.get("notes")]
+if query:
+    found = [i for i in items if query in (name(i), i.get("id"))]
+    if not found:
+        found = [i for i in items if query.lower() in name(i).lower()]
+else:
+    found = [i for i in items if "GPG" in name(i)]
+for item in found:
+    print(row(item))
+' "$1" "${2:-}" 2>/dev/null
+}
+
+# _gpg_show_table — TAB rows on stdin, header first, to stderr.
+_gpg_show_table() {
+    if command -v workbench_table &>/dev/null; then
+        workbench_table >&2
+    else
+        command cat >&2
+    fi
+}
+
+# _gpg_vault_choose <rows> <query> <name-heading> <place-heading>
+# Prints the ID of the one item to import. A single match for a query is
+# used; anything else is asked about, never guessed. Messages go to stderr.
+_gpg_vault_choose() {
+    local rows="$1" query="$2" name_head="$3" place_head="$4"
+    local table="" answer="" chosen="" rc=0
+
+    if [[ -n "${query}" && "${rows}" != *$'\n'* ]]; then
+        cut -f4 <<< "${rows}"
+        return 0
+    fi
+
+    table="$(printf '%s\t%s\tUPDATED\tID\n' "${name_head}" "${place_head}"; printf '%s\n' "${rows}")"
+    [[ -n "${query}" ]] && log_info "More than one item matches '${query}'" >&2
+
+    if command -v workbench_pick &>/dev/null && command -v workbench_table &>/dev/null; then
+        chosen="$(workbench_pick --prompt "Item to import" --value-column 4 --hide-value <<< "${table}")" || rc=$?
+    elif _wb_have_tty; then
+        _gpg_show_table <<< "${table}"
+        _read_prompt "  Full name or ID (q to quit): " answer
+        case "${answer}" in
+            ''|q|Q) rc=1 ;;
+            *)
+                chosen="$(_WB_GPG_ANSWER="${answer}" awk -F '\t' '
+                    $1 == ENVIRON["_WB_GPG_ANSWER"] || $4 == ENVIRON["_WB_GPG_ANSWER"] { id = $4; n++ }
+                    END { if (n == 1) print id }' <<< "${rows}")"
+                [[ -n "${chosen}" ]] || log_error "'${answer}' doesn't name exactly one item" >&2
+                ;;
+        esac
+    else
+        rc=3
+    fi
+
+    if [[ ${rc} -eq 3 ]]; then
+        _gpg_show_table <<< "${table}"
+        log_error "No terminal to ask on. Pass the full name or the ID of one item." >&2
+        return 1
+    fi
+    if [[ ${rc} -ne 0 || -z "${chosen}" ]]; then
+        log_info "Nothing imported" >&2
+        return 1
+    fi
+    printf '%s\n' "${chosen}"
+}
+
+# _gpg_vault_item_name <rows> <id>
+_gpg_vault_item_name() {
+    awk -F '\t' -v id="$2" '$4 == id { print $1; exit }' <<< "$1"
+}
+
 # gpg-import-bitwarden
 # Pull a secret key from a Bitwarden secure note and import it into the keyring.
 #
 # Usage:
-#   gpg-import-bitwarden                       # interactive search
-#   gpg-import-bitwarden "GPG Secret Key — …"  # by exact note name
+#   gpg-import-bitwarden                       # choose from the GPG items
+#   gpg-import-bitwarden "GPG Secret Key — …"  # by name, part of a name or ID
 gpg-import-bitwarden() {
-    local note_name="${1:-}"
-    _gpg_require_bw   || return 1
-    _gpg_bw_logged_in || return 1
+    local query="${1:-}" folders="" rows="" item_id="" note_content=""
+    _gpg_require_bw      || return 1
+    _gpg_require_python3 || return 1
+    _gpg_bw_logged_in    || return 1
 
-    if [[ -z "${note_name}" ]]; then
-        echo
-        log_info "Searching Bitwarden for GPG key notes..."
-        bw list items --search "GPG" 2>/dev/null \
-            | python3 -c "
-import json,sys
-items=json.load(sys.stdin)
-gpg_items=[i for i in items if 'GPG' in i.get('name','')]
-for i,item in enumerate(gpg_items):
-    print(f'  {i+1}. {item[\"name\"]}')
-"
-        echo
-        _read_prompt "  Note name (or partial match): " note_name
+    log_info "Searching Bitwarden..."
+    folders="$(bw list folders 2>/dev/null)"
+    rows="$(bw list items --search "${query:-GPG}" 2>/dev/null \
+        | _gpg_vault_item_rows "${query}" "${folders}")" \
+        || { log_error "Could not list the Bitwarden items"; return 1; }
+
+    if [[ -z "${rows}" ]]; then
+        if [[ -n "${query}" ]]; then
+            log_error "No matching note found or note is empty: ${query}"
+        else
+            log_error "No Bitwarden note has GPG in its name"
+            log_error "Pass the note's name: gpg-import-bitwarden \"<name>\""
+        fi
+        return 1
     fi
 
-    log_info "Fetching note: ${note_name}"
-    local note_content
-    note_content="$(bw list items --search "${note_name}" 2>/dev/null \
-        | python3 -c "
-import json,sys
-items=json.load(sys.stdin)
-match=[i for i in items if sys.argv[1] in i.get('name','')]
-if match:
-    print(match[0].get('notes',''))
-" "${note_name}")"
+    item_id="$(_gpg_vault_choose "${rows}" "${query}" NAME FOLDER)" || return 1
+    [[ -n "${item_id}" ]] || return 1
+
+    log_info "Fetching note: $(_gpg_vault_item_name "${rows}" "${item_id}")"
+    note_content="$(bw get item "${item_id}" 2>/dev/null \
+        | PYTHONIOENCODING=utf-8 python3 -c '
+import json, sys
+print(json.load(sys.stdin).get("notes") or "")
+' 2>/dev/null)"
 
     if [[ -z "${note_content}" ]]; then
         log_error "No matching note found or note is empty"
@@ -1661,53 +1857,59 @@ if match:
 # Pull a secret key from a 1Password Secure Note and import it into the keyring.
 #
 # Usage:
-#   gpg-import-1password                       # interactive search
-#   gpg-import-1password "GPG Secret Key — …"  # by exact or partial title
+#   gpg-import-1password                       # choose from the GPG items
+#   gpg-import-1password "GPG Secret Key — …"  # by title, part of a title or ID
 #   gpg-import-1password "GPG Secret Key — …" --vault "Secrets"
 gpg-import-1password() {
-    local note_name="${1:-}" vault_flag=""
+    local query="" vault_flag="" rows="" item_id="" note_content=""
 
-    shift || true
     while [[ $# -gt 0 ]]; do
         case "${1}" in
-            --vault) vault_flag="${2:-}"; shift 2 ;;
-            *)       shift ;;
+            --vault)   vault_flag="${2:-}"; shift; [[ $# -gt 0 ]] && shift ;;
+            --vault=*) vault_flag="${1#--vault=}"; shift ;;
+            *)         [[ -z "${query}" ]] && query="$1"; shift ;;
         esac
     done
 
-    _gpg_require_op   || return 1
-    _gpg_op_logged_in || return 1
+    _gpg_require_op      || return 1
+    _gpg_require_python3 || return 1
+    _gpg_op_logged_in    || return 1
 
-    local vault_arg=()
-    [[ -n "${vault_flag}" ]] && vault_arg=("--vault" "${vault_flag}")
+    # ${vault_flag:+...} passes --vault and its value only when one was given.
+    log_info "Searching 1Password..."
+    rows="$(op item list ${vault_flag:+--vault} ${vault_flag:+"${vault_flag}"} \
+            --categories "Secure Note" --format json 2>/dev/null \
+        | _gpg_vault_item_rows "${query}")" \
+        || { log_error "Could not list the 1Password items"; return 1; }
 
-    if [[ -z "${note_name}" ]]; then
-        echo
-        log_info "Searching 1Password for GPG key notes..."
-        op item list ${vault_arg[@]+"${vault_arg[@]}"} --categories "Secure Note" --format json 2>/dev/null \
-            | python3 -c "
-import json, sys
-items = json.load(sys.stdin)
-gpg_items = [i for i in items if 'GPG' in i.get('title', '')]
-for i, item in enumerate(gpg_items):
-    print(f'  {i+1}. {item[\"title\"]}')
-" 2>/dev/null || \
-            op item list ${vault_arg[@]+"${vault_arg[@]}"} --categories "Secure Note" 2>/dev/null \
-                | grep -i "GPG" || true
-        echo
-        _read_prompt "  Note title (or partial match): " note_name
+    if [[ -z "${rows}" ]]; then
+        if [[ -n "${query}" ]]; then
+            log_error "No matching note found or note is empty: ${query}"
+        else
+            log_error "No 1Password secure note has GPG in its title"
+            log_error "Pass the note's title: gpg-import-1password \"<title>\""
+        fi
+        return 1
     fi
 
-    [[ -z "${note_name}" ]] && { log_error "No title provided"; return 1; }
+    item_id="$(_gpg_vault_choose "${rows}" "${query}" TITLE VAULT)" || return 1
+    [[ -n "${item_id}" ]] || return 1
 
-    log_info "Fetching note: ${note_name}"
-    local note_content
-    note_content="$(op item get "${note_name}" ${vault_arg[@]+"${vault_arg[@]}"} \
-        --fields notesPlain 2>/dev/null)"
+    log_info "Fetching note: $(_gpg_vault_item_name "${rows}" "${item_id}")"
+    # --format json: the plain output of --fields puts quotes round a value
+    # with more than one line.
+    note_content="$(op item get "${item_id}" ${vault_flag:+--vault} ${vault_flag:+"${vault_flag}"} \
+            --fields notesPlain --format json 2>/dev/null \
+        | PYTHONIOENCODING=utf-8 python3 -c '
+import json, sys
+field = json.load(sys.stdin)
+if isinstance(field, list):
+    field = field[0]
+print(field.get("value") or "")
+' 2>/dev/null)"
 
     if [[ -z "${note_content}" ]]; then
         log_error "No matching note found or note is empty"
-        log_error "Run: op item list --categories 'Secure Note' | grep GPG"
         return 1
     fi
 
@@ -1740,7 +1942,7 @@ gpg-trust() {
     local fp="${1:-}" level="${2:-ultimate}"
 
     if [[ -z "${fp}" ]]; then
-        fp="$(_gpg_prompt_key_id "Key fingerprint to set trust on")"
+        fp="$(_gpg_prompt_key_id "Key fingerprint to set trust on")" || return 1
     fi
 
     # Resolve to full 40-char fingerprint — --import-ownertrust silently
@@ -1792,7 +1994,7 @@ gpg-trust() {
 #   gpg-push-github              # interactive key selection
 #   gpg-push-github <key-id>     # skip selection prompt
 gpg-push-github() {
-    local selected_keyid="${1:-}"
+    local selected_keyid="${1:-}" rc=0
 
     # ── Preflight: gh CLI present and authenticated ───────────────────────────
     _gpg-push-github-available || {
@@ -1838,34 +2040,15 @@ gpg-push-github() {
         echo "  GitHub account: ${gh_user}"
         echo "═══════════════════════════════════════════════════════════════════"
         echo
-        echo "  Available signing keys:"
-        echo
-
-        local -a menu_ids=()
-        local i=1
-        local kid klabel
-        while IFS=$'\t' read -r kid klabel; do
-            printf "  %2d)  Key ID: %s\n" "${i}" "${kid}"
-            printf "       UID:    %s\n" "${klabel}"
-            echo
-            menu_ids+=("${kid}")
-            i=$(( i + 1 ))
-        done <<< "${signing_keys}"
-
-        local choice
-        while true; do
-            _read_prompt "  Select key (1-${#menu_ids[@]}, or q to quit): " choice
-            [[ "${choice}" == "q" || "${choice}" == "Q" ]] && {
-                log_info "Aborted"
-                return 0
-            }
-            if [[ "${choice}" =~ ^[0-9]+$ ]] \
-                && (( choice >= 1 && choice <= ${#menu_ids[@]} )); then
-                selected_keyid="$(_array_get menu_ids "${choice}")"
-                break
-            fi
-            log_warn "Invalid selection — enter a number between 1 and ${#menu_ids[@]}"
-        done
+        selected_keyid="$(_gpg_pick_signing_key "${signing_keys}")" || rc=$?
+        if [[ ${rc} -eq 1 ]]; then
+            log_info "Aborted"
+            return 0
+        fi
+        if [[ ${rc} -eq 3 ]]; then
+            log_error "No terminal to ask on. Pass the key ID: gpg-push-github <key-id>"
+        fi
+        [[ ${rc} -eq 0 && -n "${selected_keyid}" ]] || return 1
     fi
 
     log_info "Selected key: ${selected_keyid}"
@@ -1925,7 +2108,7 @@ gpg-push-github() {
 #   gpg-push-gitlab              # interactive key selection
 #   gpg-push-gitlab <key-id>     # skip selection prompt
 gpg-push-gitlab() {
-    local selected_keyid="${1:-}"
+    local selected_keyid="${1:-}" rc=0
 
     _gpg-push-gitlab-available || {
         log_error "GitLab CLI (glab) is not installed"
@@ -1971,34 +2154,15 @@ gpg-push-gitlab() {
         echo "  GitLab account: ${glab_user}"
         echo "═══════════════════════════════════════════════════════════════════"
         echo
-        echo "  Available signing keys:"
-        echo
-
-        local -a menu_ids=()
-        local i=1
-        local kid klabel
-        while IFS=$'\t' read -r kid klabel; do
-            printf "  %2d)  Key ID: %s\n" "${i}" "${kid}"
-            printf "       UID:    %s\n" "${klabel}"
-            echo
-            menu_ids+=("${kid}")
-            i=$(( i + 1 ))
-        done <<< "${signing_keys}"
-
-        local choice
-        while true; do
-            _read_prompt "  Select key (1-${#menu_ids[@]}, or q to quit): " choice
-            [[ "${choice}" == "q" || "${choice}" == "Q" ]] && {
-                log_info "Aborted"
-                return 0
-            }
-            if [[ "${choice}" =~ ^[0-9]+$ ]] \
-                && (( choice >= 1 && choice <= ${#menu_ids[@]} )); then
-                selected_keyid="$(_array_get menu_ids "${choice}")"
-                break
-            fi
-            log_warn "Invalid selection — enter a number between 1 and ${#menu_ids[@]}"
-        done
+        selected_keyid="$(_gpg_pick_signing_key "${signing_keys}")" || rc=$?
+        if [[ ${rc} -eq 1 ]]; then
+            log_info "Aborted"
+            return 0
+        fi
+        if [[ ${rc} -eq 3 ]]; then
+            log_error "No terminal to ask on. Pass the key ID: gpg-push-gitlab <key-id>"
+        fi
+        [[ ${rc} -eq 0 && -n "${selected_keyid}" ]] || return 1
     fi
 
     log_info "Selected key: ${selected_keyid}"
@@ -2017,7 +2181,7 @@ gpg-push-gitlab() {
 
     # glab gpg-key add takes a file path directly (no --title flag)
     log_info "Uploading GPG key to GitLab..."
-    local rc=0
+    rc=0
     if glab gpg-key add "${tmp_file}" 2>/dev/null; then
         log_info "GPG key uploaded successfully"
         log_info "View at: https://gitlab.com/-/profile/gpg_keys"
@@ -2113,7 +2277,7 @@ _gpg_resolve_keyserver_candidates() {
 #   gpg-push-keyserver <key-id> my.keyserver.example     # bare host: hkps, then hkp on failure
 #   gpg-push-keyserver <key-id> hkps://my.keyserver.example
 gpg-push-keyserver() {
-    local selected_keyid="${1:-}"
+    local selected_keyid="${1:-}" rc=0
     local keyserver_input="${2:-}"
 
     # ── Collect available signing keys ────────────────────────────────────────
@@ -2141,34 +2305,15 @@ gpg-push-keyserver() {
         echo "  Push GPG Signing Key to a Keyserver"
         echo "═══════════════════════════════════════════════════════════════════"
         echo
-        echo "  Available signing keys:"
-        echo
-
-        local -a menu_ids=()
-        local i=1
-        local kid klabel
-        while IFS=$'\t' read -r kid klabel; do
-            printf "  %2d)  Key ID: %s\n" "${i}" "${kid}"
-            printf "       UID:    %s\n" "${klabel}"
-            echo
-            menu_ids+=("${kid}")
-            i=$(( i + 1 ))
-        done <<< "${signing_keys}"
-
-        local choice
-        while true; do
-            _read_prompt "  Select key (1-${#menu_ids[@]}, or q to quit): " choice
-            [[ "${choice}" == "q" || "${choice}" == "Q" ]] && {
-                log_info "Aborted"
-                return 0
-            }
-            if [[ "${choice}" =~ ^[0-9]+$ ]] \
-                && (( choice >= 1 && choice <= ${#menu_ids[@]} )); then
-                selected_keyid="$(_array_get menu_ids "${choice}")"
-                break
-            fi
-            log_warn "Invalid selection — enter a number between 1 and ${#menu_ids[@]}"
-        done
+        selected_keyid="$(_gpg_pick_signing_key "${signing_keys}")" || rc=$?
+        if [[ ${rc} -eq 1 ]]; then
+            log_info "Aborted"
+            return 0
+        fi
+        if [[ ${rc} -eq 3 ]]; then
+            log_error "No terminal to ask on. Pass the key ID: gpg-push-keyserver <key-id>"
+        fi
+        [[ ${rc} -eq 0 && -n "${selected_keyid}" ]] || return 1
     fi
 
     log_info "Selected key: ${selected_keyid}"
@@ -2286,4 +2431,277 @@ gpg-push-keyserver() {
         log_info "(try: gpgconf --kill dirmngr, then retry)"
         return 1
     fi
+}
+
+# ── Key audit ─────────────────────────────────────────────────────────────────
+
+# _gpg_audit_policy
+# The verdict rules: policy as of December 2026 (NSA advisory, 1 Dec 2026).
+# Change them here and nowhere else.
+#
+# stdin:  TAB-separated algorithm ID, bits, curve, part, then anything.
+# stdout: verdict (ok, rotate or weak), algorithm name, note, then the
+#         fields after the part, unchanged.
+# Algorithm IDs are gpg's: 1-3 RSA, 8 Kyber composite, 16 and 20 Elgamal,
+# 17 DSA, 18 ECDH, 19 ECDSA, 22 EdDSA.
+_gpg_audit_policy() {
+    awk 'BEGIN { FS = OFS = "\t" }
+    {
+        algo = $1 + 0; bits = $2 + 0; curve = tolower($3); part = $4
+        name = $3; note = ""
+        if (algo >= 1 && algo <= 3) {
+            name = "rsa" bits
+            verdict = bits < 2048 ? "weak" : (bits < 3072 ? "rotate" : "ok")
+        } else if (algo == 16 || algo == 20) {
+            name = "elg" bits; verdict = "weak"
+        } else if (algo == 17) {
+            name = "dsa" bits; verdict = "weak"
+        } else if (algo == 8) {
+            if (curve !~ /^ky/) name = "kyber" bits
+            verdict = "ok"
+        } else if (algo == 18 || algo == 19 || algo == 22) {
+            if (curve == "nistp384" || curve == "nistp521" ||
+                curve == "brainpoolp384r1" || curve == "brainpoolp512r1") {
+                verdict = "ok"
+            } else {
+                verdict = "rotate"
+                if (curve == "ed448" || curve == "cv448") {
+                    note = "448-bit curve; lower priority"
+                } else if (curve == "ed25519" || curve == "cv25519" || curve == "nistp256" ||
+                           curve == "brainpoolp256r1" || curve == "secp256k1") {
+                    if (index(part, "encr"))
+                        note = "data encrypted to this today is the exposure that matters now"
+                } else {
+                    note = "curve not covered by the policy; check it"
+                }
+            }
+        } else {
+            name = "algo" algo; verdict = "rotate"
+            note = "algorithm not covered by the policy; check it"
+        }
+        out = verdict OFS name OFS note
+        for (i = 5; i <= NF; i++) out = out OFS $i
+        print out
+    }'
+}
+
+# _gpg_audit_parts <secret-listing> <public-listing> <all: 0|1>
+# Both listings are gpg --with-colons output. Prints one TAB-separated line
+# per primary key and subkey:
+#   algorithm, bits, curve, part, key ID, part, state (revoked, expired or
+#   empty), expiry, token ('#' stub, card serial or '+'), own (1 when there
+#   is a secret key), primary fingerprint, fingerprint, UID
+# The first four are _gpg_audit_policy's input.
+_gpg_audit_parts() {
+    awk -F: -v show_all="$3" -v now="$(date +%s)" '
+        FNR == 1 { files++ }
+        files == 1 {
+            if ($1 == "sec" || $1 == "ssb") { token = $15; secret = 1 }
+            else if ($1 == "fpr" && secret) { tokens[$10] = token; secret = 0 }
+            next
+        }
+        function flush(i, own) {
+            own = (primary in tokens)
+            if (count && (own || show_all == 1)) {
+                if (uid == "") uid = revoked_uid
+                for (i = 1; i <= count; i++)
+                    printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n", \
+                        algo[i], bits[i], curve[i], part[i], keyid[i], part[i], state[i], \
+                        expiry[i], tokens[fpr[i]], own, primary, fpr[i], uid
+            }
+            count = 0
+        }
+        $1 == "pub" || $1 == "sub" {
+            if ($1 == "pub") { flush(); primary = ""; uid = ""; revoked_uid = ""; dead = "" }
+            count++
+            algo[count] = $4; bits[count] = $3; curve[count] = $17; keyid[count] = $5
+            expiry[count] = $7; fpr[count] = ""
+            state[count] = ""
+            if ($2 == "r") state[count] = "revoked"
+            else if ($2 == "e" || ($7 + 0 > 0 && $7 + 0 <= now + 0)) state[count] = "expired"
+            # Nothing under a revoked or expired primary key can be used.
+            if ($1 == "pub") {
+                part[count] = "primary"
+                dead = state[count]
+            } else {
+                what = ""
+                if (index($12, "s")) what = what ",sign"
+                if (index($12, "e")) what = what ",encr"
+                if (index($12, "a")) what = what ",auth"
+                part[count] = what == "" ? "sub" : substr(what, 2)
+                if (dead != "" && state[count] == "") state[count] = dead
+            }
+            next
+        }
+        $1 == "fpr" && count && fpr[count] == "" {
+            fpr[count] = $10
+            if (count == 1) primary = $10
+            next
+        }
+        $1 == "uid" {
+            text = $10
+            gsub(/\\x3a/, ":", text)
+            if ($2 == "r") { if (revoked_uid == "") revoked_uid = text }
+            else if (uid == "") uid = text
+        }
+        END { flush() }
+    ' "$1" "$2"
+}
+
+# _gpg_audit_report <verdicts-file> <table-file> <summary-file> <steps-file>
+# Turns _gpg_audit_policy's output into the table, the summary line and the
+# next steps (empty when nothing is flagged).
+_gpg_audit_report() {
+    awk -F '\t' -v now="$(date +%s)" -v table="$2" -v summary="$3" -v steps="$4" \
+        "${_GPG_AWK_YMD}"'
+        function add(text) { note = note == "" ? text : note "; " text }
+        {
+            verdict = $1; name = $2; note = ""
+            keyid = $4; part = $5; state = $6; expiry = $7; token = $8
+            own = $9; pfpr = $10; sfpr = $11; uid = $12
+
+            expires = (expiry == "" || expiry == "0") ? "never" : ymd(expiry)
+            if (token == "#") add("offline")
+            else if (token != "" && token != "+") add("card")
+            if (state != "") {
+                verdict = "retired"
+                add(state)
+            } else {
+                if (expires != "never" && expiry - now <= 60 * 86400)
+                    add(own == 1 ? "renew: gpg-extend-expiry" : "expires soon")
+                if ($3 != "") add($3)
+            }
+            if (own != 1) add("public only")
+
+            total[verdict]++
+            n++
+            row[n] = keyid "\t" part "\t" verdict "\t" name "\t" expires "\t" uid
+            notes[n] = note
+            if (note != "") noted = 1
+
+            if (part == "primary" && token == "#") offline[pfpr] = 1
+            use = part
+            sub(/,.*/, "", use)
+            if (verdict == "ok" && part != "primary") replaced[pfpr, use] = 1
+            if (verdict != "rotate" && verdict != "weak") next
+            if (own != 1) { if (!(pfpr in others)) { others[pfpr] = 1; nothers++ }; next }
+            if (part == "primary") { newkey[++nnew] = pfpr; flagged[pfpr] = 1; who[pfpr] = keyid "  " uid; next }
+            nsub++
+            sub_primary[nsub] = pfpr; sub_use[nsub] = use; sub_fpr[nsub] = sfpr
+        }
+        END {
+            header = "KEY ID\tPART\tVERDICT\tALGO\tEXPIRES\tUID"
+            print header (noted ? "\tNOTE" : "") > table
+            for (i = 1; i <= n; i++) print row[i] (noted ? "\t" notes[i] : "") > table
+
+            line = sprintf("%d ok, %d rotate, %d weak", total["ok"], total["rotate"], total["weak"])
+            if (total["retired"]) line = line sprintf(", %d retired", total["retired"])
+            print line > summary
+
+            printf "" > steps
+            for (i = 1; i <= nnew; i++) {
+                p = newkey[i]
+                print "  " who[p] ": the primary key is flagged, and a new subkey cannot fix that." > steps
+                print "    You need a new key. See: wb module docs gpg lifecycle" > steps
+            }
+            for (i = 1; i <= nsub; i++) {
+                p = sub_primary[i]
+                if (p in flagged) continue
+                use = sub_use[i]
+                if (use != "sub" && !((p, use) in replaced) && !((p, use) in added)) {
+                    added[p, use] = 1
+                    add_lines[++nadd] = "    gpg --quick-add-key " p " rsa4096 " use " 2y"
+                }
+                if (p in offline) need_master = 1
+                retire_lines[++nretire] = "    gpg --quick-set-expire " p " seconds=1 " sub_fpr[i]
+            }
+            if (nretire) {
+                if (need_master)
+                    print "  Import the master key first: gpg-import-bitwarden, gpg-import-1password or gpg-import." > steps
+                if (nadd) {
+                    print "  Add a replacement subkey:" > steps
+                    for (i = 1; i <= nadd; i++) print add_lines[i] > steps
+                }
+                print "  Retire each flagged subkey once its replacement is in use:" > steps
+                for (i = 1; i <= nretire; i++) print retire_lines[i] > steps
+                print "  Then back the key up again, and publish it: gpg-push-github, gpg-push-gitlab." > steps
+            }
+            if (nothers)
+                print "  " nothers " flagged key(s) are not yours. Ask each owner for a new key." > steps
+        }' "$1"
+}
+
+# gpg-audit-keys [--all]
+# Checks each primary key and subkey against the policy in
+# _gpg_audit_policy. Read-only, and never asks for a passphrase.
+#
+# Usage:
+#   gpg-audit-keys          # your own keys
+#   gpg-audit-keys --all    # and the public keys of other people
+#
+# Exit status: 0 nothing flagged, 1 something to rotate or weak, 2 bad usage
+# or the keys could not be read.
+gpg-audit-keys() {
+    local show_all=0 tmp_dir="" rc=0
+
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --all)     show_all=1; shift ;;
+            -h|--help) printf '%s\n' "Usage: gpg-audit-keys [--all]"; return 0 ;;
+            *)
+                log_error "Unknown option '$1'. Usage: gpg-audit-keys [--all]"
+                return 2
+                ;;
+        esac
+    done
+
+    if ! command -v gpg &>/dev/null; then
+        log_error "gpg is not installed"
+        return 2
+    fi
+
+    tmp_dir="$(_gpg_secret_tmpdir)" || { log_error "Could not create a private temp directory"; return 2; }
+
+    if ! gpg --list-secret-keys --with-colons > "${tmp_dir}/secret" 2>/dev/null \
+            || ! gpg --list-keys --with-colons > "${tmp_dir}/public" 2>/dev/null; then
+        log_error "gpg could not list the keys"
+        rm -rf "${tmp_dir}"
+        return 2
+    fi
+
+    # An empty listing would leave awk unable to tell the two files apart.
+    printf 'tru\n' >> "${tmp_dir}/secret"
+    # Step by step, so that a failure is never reported as nothing flagged.
+    if ! _gpg_audit_parts "${tmp_dir}/secret" "${tmp_dir}/public" "${show_all}" > "${tmp_dir}/parts" \
+            || ! _gpg_audit_policy < "${tmp_dir}/parts" > "${tmp_dir}/verdicts" \
+            || ! _gpg_audit_report "${tmp_dir}/verdicts" "${tmp_dir}/table" \
+                    "${tmp_dir}/summary" "${tmp_dir}/steps"; then
+        log_error "Could not work through the key listing"
+        rm -rf "${tmp_dir}"
+        return 2
+    fi
+
+    if [[ ! -s "${tmp_dir}/verdicts" ]]; then
+        log_info "No keys to audit"
+    else
+        if command -v workbench_table &>/dev/null; then
+            workbench_table --title-columns 2 < "${tmp_dir}/table"
+        else
+            command cat "${tmp_dir}/table"
+        fi
+        printf '\n'
+        command cat "${tmp_dir}/summary"
+        # Only rotate and weak parts make next steps.
+        if [[ -s "${tmp_dir}/steps" ]]; then
+            rc=1
+            printf '\nNext steps:\n'
+            command cat "${tmp_dir}/steps"
+        fi
+    fi
+    rm -rf "${tmp_dir}"
+
+    if command -v ssh-audit-keys &>/dev/null; then
+        printf '\n%s\n' "SSH keys: run ssh-audit-keys"
+    fi
+    return ${rc}
 }

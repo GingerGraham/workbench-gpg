@@ -4,6 +4,37 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **`gpg-audit-keys [--all]`** says which of your keys and subkeys are still
+  fine (`ok`), which to replace (`rotate`) and which are weak, under a policy
+  following the NSA advisory of 1 December 2026. Ed25519 and Curve25519 keys,
+  which `gpg-create-key` makes, are marked `rotate`. `--all` also checks other
+  people's public keys. It changes nothing, and exits `1` when anything is
+  flagged.
+
+### Changed
+
+- **Choosing a key is now a numbered list.** Commands that need a key, such as
+  `gpg-export` or `gpg-trust`, list your keys: type a number, or text to
+  narrow the list, or `q` to quit. `gpg-add-uid` and the `gpg-push-*` commands
+  use the same kind of list.
+- **`gpg-import-bitwarden` and `gpg-import-1password`** let you choose by
+  number. A name that matches several items opens the list instead of picking
+  one. `gpg-import-1password` now needs `python3`, as the other vault commands
+  do, and searches secure notes only.
+- **Bitwarden unlocking:** when the vault is locked, the Bitwarden commands
+  offer to run `bw-unlock` (from workbench-security) if it is there.
+- Needs workbench-core with Core API 1.17 or later.
+
+### Fixed
+
+- **`gpg-import-bitwarden` could import the wrong key without saying so.** A
+  partial name fetched the first item that contained it.
+- **Pressing Enter at the key prompt of `gpg-trust` set ultimate trust on the
+  first key in your keyring.** Every command now stops when no key is chosen.
+- `gpg-rotate-subkey` stops when no subkey is entered.
+
 ## [0.6.2] - 2026-12-16
 
 ### Fixed

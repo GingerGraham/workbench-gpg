@@ -47,7 +47,7 @@ gpg-push-github <key-id>     # skip the list
 The function:
 
 1. Checks that `gh` is installed and signed in, and prints the account name.
-2. Lists your signing subkeys, each with its first UID and expiry. Pick a number, or `q` to quit.
+2. Lists your signing subkeys, each with its first UID and expiry, numbered. Type a number, or part of the key ID or UID to narrow the list, or `q` to quit.
 3. Asks for a **key title**, the label GitHub shows. The default is your host name.
 4. Exports the public key and uploads it.
 
