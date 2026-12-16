@@ -4,6 +4,8 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-16
+
 ### Fixed
 
 - **The check for a missing master key never worked.** On a key that is only
