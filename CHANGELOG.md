@@ -4,6 +4,12 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`gpg-test-sign` on an SSH key now points at `git-test-sign`**, which
+  signs the way a commit in that project would, instead of only suggesting
+  an empty commit.
+
 ## [0.6.1] - 2026-12-16
 
 ### Fixed

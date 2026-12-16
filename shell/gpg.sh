@@ -524,7 +524,7 @@ gpg-test-sign() {
     fi
     case "${key}" in
         ssh-*|sk-ssh-*|sk-ecdsa-*|ecdsa-sha2-*|key::*|*/*)
-            log_error "'${key}' is an SSH signing key${from}; gpg doesn't sign with it. Test it with a commit: git commit --allow-empty -m test"
+            log_error "'${key}' is an SSH signing key${from}; gpg doesn't sign with it. Test it with git-test-sign (workbench-git) in a repository that uses it, or with a commit: git commit --allow-empty -m test"
             return 1 ;;
     esac
     # Point pinentry at this terminal, as the passphrase gate does.
