@@ -4,6 +4,8 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-16
+
 ### Fixed
 
 - **`gpg-test-sign` on an SSH key now points at `git-test-sign`**, which
