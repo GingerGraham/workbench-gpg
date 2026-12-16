@@ -4,6 +4,14 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The check for a missing master key never worked.** On a key that is only
+  `sec#` here, `gpg-add-subkey`, `gpg-extend-expiry` and `gpg-rotate-subkey`
+  now stop and say so, instead of carrying on after gpg's error.
+  `gpg-remove-master` says there is nothing to remove, instead of asking you to
+  confirm a deletion that fails.
+
 ## [0.7.0] - 2026-12-16
 
 ### Added

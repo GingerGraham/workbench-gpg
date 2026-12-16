@@ -154,7 +154,7 @@ gpg: signing failed: No secret key
 
 The listing shows `sec#`, so the master key is not on this machine. Adding a UID or a subkey, extending expiry and rotating a subkey all need it. Import it from your backup, do the work, export again and remove it. See [Key lifecycle](lifecycle.md#the-loop).
 
-`gpg-add-uid` reports `Failed to add UID`. `gpg-add-subkey`, `gpg-extend-expiry` and `gpg-rotate-subkey` show gpg's error and then carry on to their closing text, and finish with a success status. Read the output, and check the key with `gpg-list-secret` afterwards.
+`gpg-add-subkey`, `gpg-extend-expiry` and `gpg-rotate-subkey` check for this and stop with `Master secret key is not present locally (sec#)`. `gpg-add-uid` does not check first, and reports `Failed to add UID`.
 
 ## Backup and restore errors
 

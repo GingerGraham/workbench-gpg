@@ -161,6 +161,17 @@ _gpg_require_key() {
     fi
 }
 
+# _gpg_primary_is_stub <key>
+# True when the keyring holds only a stub of the primary key, so its secret
+# half is elsewhere. gpg reports that as '#' in field 15 of the sec record;
+# field 2 is the validity and never says so.
+_gpg_primary_is_stub() {
+    local token=""
+    token="$(gpg --list-secret-keys --with-colons "${1}" 2>/dev/null \
+        | awk -F: '$1 == "sec" && !seen { print $15; seen = 1 }')"
+    [[ "${token}" == "#" ]]
+}
+
 # ── Bitwarden CLI preflight helpers ────────────────────────────────────────────
 
 _gpg_require_bw() {
@@ -713,11 +724,7 @@ gpg-remove-master() {
     _gpg_require_key "${fp}" || return 1
 
     # Check whether master secret is actually present (not already sec#)
-    local sec_line
-    sec_line="$(gpg --list-secret-keys --with-colons "${fp}" 2>/dev/null \
-        | awk -F: '/^sec/{print $2; exit}')"
-
-    if [[ "${sec_line}" == "#" ]]; then
+    if _gpg_primary_is_stub "${fp}"; then
         log_warn "Master secret key is already absent from local keyring (sec#)"
         log_warn "Nothing to remove. Key in Bitwarden/offline backup is authoritative."
         return 0
@@ -811,10 +818,7 @@ gpg-add-subkey() {
     _gpg_require_key "${fp}" || return 1
 
     # Warn if master secret is absent — adding subkeys requires it
-    local sec_line
-    sec_line="$(gpg --list-secret-keys --with-colons "${fp}" 2>/dev/null \
-        | awk -F: '/^sec/{print $2; exit}')"
-    if [[ "${sec_line}" == "#" ]]; then
+    if _gpg_primary_is_stub "${fp}"; then
         log_error "Master secret key is not present locally (sec#)"
         log_error "Import it first, then re-run this command:"
         log_error "  gpg-import-bitwarden   or   gpg-import <backup.asc>"
@@ -872,10 +876,7 @@ gpg-extend-expiry() {
     _gpg_require_key "${fp}" || return 1
 
     # Warn if master secret is absent — extending expiry requires it
-    local sec_line
-    sec_line="$(gpg --list-secret-keys --with-colons "${fp}" 2>/dev/null \
-        | awk -F: '/^sec/{print $2; exit}')"
-    if [[ "${sec_line}" == "#" ]]; then
+    if _gpg_primary_is_stub "${fp}"; then
         log_error "Master secret key is not present locally (sec#)"
         log_error "Import it first, then re-run this command:"
         log_error "  gpg-import-bitwarden   or   gpg-import <backup.asc>"
@@ -920,10 +921,7 @@ gpg-rotate-subkey() {
     _gpg_require_key "${master_fp}" || return 1
 
     # Warn if master secret is absent
-    local sec_line
-    sec_line="$(gpg --list-secret-keys --with-colons "${master_fp}" 2>/dev/null \
-        | awk -F: '/^sec/{print $2; exit}')"
-    if [[ "${sec_line}" == "#" ]]; then
+    if _gpg_primary_is_stub "${master_fp}"; then
         log_error "Master secret key is not present locally (sec#)"
         log_error "Import it first, then re-run this command:"
         log_error "  gpg-import-bitwarden   or   gpg-import <backup.asc>"
