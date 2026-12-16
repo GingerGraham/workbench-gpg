@@ -316,6 +316,11 @@ stub_checks() {
     check "${SH}: a flagged primary is listed, not its subkey" contains "${OUT}" "1 ok, 2 rotate, 0 weak, 2 retired"
 }
 
+# The structural-tests job doesn't install zsh, so install it on a CI Linux
+# runner that lacks it (D95).
+if ! command -v zsh >/dev/null 2>&1 && [[ -n "${CI:-}" ]] && command -v apt-get >/dev/null 2>&1; then
+    sudo -n apt-get update -q >/dev/null 2>&1 && sudo -n apt-get install -y -q zsh >/dev/null 2>&1
+fi
 SHELLS="bash"
 if command -v zsh >/dev/null 2>&1; then
     SHELLS="bash zsh"
