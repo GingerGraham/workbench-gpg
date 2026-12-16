@@ -143,6 +143,8 @@ If git is signing with the master key's ID instead of the subkey's, see [Commit 
 
 `gpg-test-sign` signs a test line with the key git uses where you run it, so it tells a gpg problem from a git one. If it works and `git commit` still fails, check the format git uses in that folder: `git config --show-origin gpg.format` should say `openpgp`. A global `ssh` from 1Password's commit signing hands your GPG key to the SSH signer. [Commit signing](https://github.com/GingerGraham/workbench-git/blob/main/docs/signing.md#the-format-always-comes-with-the-key) explains the fix.
 
+If the project signs with an SSH key, gpg isn't involved at all, and `gpg-test-sign` says so. Use workbench-git's `git-test-sign` in a repository in the project instead: it signs the way a commit there would, with the SSH agent the project uses. [SSH signing](https://github.com/GingerGraham/workbench-git/blob/main/docs/signing.md#ssh-signing) explains it.
+
 ## "No secret key" when changing a key
 
 ```text
