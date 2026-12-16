@@ -84,7 +84,7 @@ Upload the public key to GitHub, GitLab or a keyserver so others can verify what
 | [Password managers](docs/password-managers.md) | You want to back up, or restore on a new machine. | `wb module docs gpg password-managers` |
 | [Key lifecycle](docs/lifecycle.md) | You need a new email, longer expiry or a new subkey. | `wb module docs gpg lifecycle` |
 | [Publishing](docs/publishing.md) | You want GitHub, GitLab or others to verify your signatures. | `wb module docs gpg publishing` |
-| [Troubleshooting](docs/troubleshooting.md) | Something failed: pinentry, `GPG_TTY`, an interrupted command. | `wb module docs gpg troubleshooting` |
+| [Troubleshooting](docs/troubleshooting.md) | Something failed: pinentry, `GPG_TTY`, signing from an IDE, an interrupted command. | `wb module docs gpg troubleshooting` |
 | [Reference](docs/reference.md) | You want every function, alias, installer and file. | `wb module docs gpg reference` |
 
 ## Works with
@@ -96,7 +96,7 @@ Upload the public key to GitHub, GitLab or a keyserver so others can verify what
 ## Requirements
 
 - `gpg`. On Fedora it is installed. On Debian and Ubuntu, install `gnupg2`. Without it, the functions that need it are listed as unavailable.
-- `pinentry`, to prompt for passphrases. `wb tools install pinentry` installs it, and `gpg-create-key` offers to.
+- `pinentry`, to prompt for passphrases. `wb tools install pinentry` installs it, and `gpg-create-key` offers to. To sign from an IDE or GUI client, gpg-agent needs one that opens a window: `gpg-agent-pinentry` sets it, and on macOS the installer offers to.
 - For backup and restore: the `bw` or `op` command-line tool, and `python3`. `wb tools install bw-cli` or `wb tools install op-cli` installs them.
 - For publishing: `gh` or `glab`, only for `gpg-push-github` and `gpg-push-gitlab`. `wb tools install gh` or `glab`.
 

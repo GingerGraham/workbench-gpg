@@ -116,8 +116,55 @@ install-pinentry() {
     # An `if`, not `[[ … ]] && …`: as the last command, a false test would
     # become the function's exit code and fail the install on Linux.
     if [[ "${WORKBENCH_OS}" == "Mac" ]]; then
-        log_info "macOS: set 'pinentry-program $(command -v pinentry-mac)' in ~/.gnupg/gpg-agent.conf for Touch ID / keychain prompts"
+        _pinentry_offer_mac_agent
     fi
+    return 0
+}
+
+# _pinentry_can_ask — a person can answer: /dev/tty opens. Works under
+# `curl … | bash`, where stdin is the pipe (the D84 rule core uses).
+_pinentry_can_ask() {
+    { : </dev/tty; } 2>/dev/null
+}
+
+# _pinentry_offer_mac_agent — on macOS, offer to point gpg-agent at
+# pinentry-mac (workbench-core D162). Homebrew's gnupg brings a terminal
+# pinentry, which can't ask from an IDE, a GUI client or a script, so
+# signing fails there with "Inappropriate ioctl for device". Asks only when
+# a person can answer (/dev/tty opens) and gpg-agent.conf sets no pinentry;
+# otherwise it prints the command. Never fails the install: always returns 0.
+_pinentry_offer_mac_agent() {
+    local pm current answer
+    pm="$(command -v pinentry-mac 2>/dev/null)"
+    [[ -n "${pm}" ]] || return 0
+    if ! command -v _gpg_agent_pinentry_write &>/dev/null; then
+        # shellcheck source=shell/gpg-agent-conf.sh
+        . "${BASH_SOURCE[0]%/*}/gpg-agent-conf.sh" 2>/dev/null || {
+            log_info "macOS: to use pinentry-mac from IDEs and GUI clients, run: gpg-agent-pinentry \"${pm}\""
+            return 0
+        }
+    fi
+    current="$(_gpg_agent_pinentry_current)"
+    if [[ "${current}" == "${pm}" ]]; then
+        log_info "macOS: gpg-agent already uses pinentry-mac"
+        return 0
+    fi
+    if [[ -n "${current}" ]]; then
+        log_info "macOS: $(_gpg_agent_conf_path) sets pinentry-program ${current}. To use pinentry-mac instead: gpg-agent-pinentry \"${pm}\" --replace"
+        return 0
+    fi
+    if ! _pinentry_can_ask; then
+        log_info "macOS: to use pinentry-mac from IDEs and GUI clients, run: gpg-agent-pinentry \"${pm}\""
+        return 0
+    fi
+    _read_prompt "Use pinentry-mac for gpg-agent, so IDEs and GUI clients can ask for your passphrase? [Y/n]: " answer
+    case "${answer}" in
+        n|N|no|No|NO)
+            log_info "Left gpg-agent.conf alone. Later: gpg-agent-pinentry \"${pm}\"" ;;
+        *)
+            _gpg_agent_pinentry_write "${pm}" false \
+                && log_info "Test it, and tick Save in Keychain if you want: gpg-test-sign <signing-subkey-id>" ;;
+    esac
     return 0
 }
 

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This page covers the problems you are most likely to meet: a missing pinentry, a terminal gpg cannot find, a master key that is not there, a command that fails to publish, and what happens when you interrupt a command.
+This page covers the problems you are most likely to meet: a missing pinentry, a terminal gpg cannot find, signing from an IDE, a master key that is not there, a command that fails to publish, and what happens when you interrupt a command.
 
 ## No pinentry
 
@@ -33,17 +33,25 @@ If no plain `pinentry` command is on your `PATH` afterwards, the installer links
 
 ### macOS and Touch ID
 
-For Touch ID or keychain prompts, point gpg at `pinentry-mac`. The installer prints the path at the end. Add this line to `~/.gnupg/gpg-agent.conf`:
+On macOS, `wb tools install pinentry` installs `pinentry-mac`, which asks in a macOS dialog and can save the passphrase in your Keychain. gpg only uses it once `gpg-agent.conf` names it. When the installer runs in a terminal and `gpg-agent.conf` names no pinentry, it offers to set it:
 
 ```text
-pinentry-program /path/printed/by/the/installer/pinentry-mac
+Use pinentry-mac for gpg-agent, so IDEs and GUI clients can ask for your passphrase? [Y/n]:
 ```
 
-Then restart the agent:
+If you said no, or the file already names another pinentry, run it yourself:
 
 ```sh
-gpg-agent-restart
+gpg-agent-pinentry "$(command -v pinentry-mac)"
 ```
+
+Then check it:
+
+```sh
+gpg-test-sign <signing-subkey-id>
+```
+
+A dialog asks for the passphrase. Tick **Save in Keychain** and gpg won't ask again on this Mac. That also lets any program running as you sign without asking, so leave it unticked if you'd rather be asked whenever the agent's cache runs out. To stop using the saved passphrase, delete the entry pinentry-mac created in Keychain Access.
 
 ## `GPG_TTY` and "Inappropriate ioctl for device"
 
@@ -75,6 +83,35 @@ The test matters. Without a terminal, `tty` prints `not a tty`, and that text wo
 
 If a passphrase prompt is cancelled, the function prints the value `GPG_TTY` has and these two commands.
 
+## Signing from an IDE or GUI client
+
+A commit from VS Code, a GUI git client or a script fails like this, while the same commit works in a terminal:
+
+```text
+error: gpg failed to sign the data
+gpg: signing failed: Inappropriate ioctl for device
+```
+
+The pinentry gpg-agent uses draws in a terminal, and there is none. Setting `GPG_TTY` can't help, because the IDE has no terminal to name. Point gpg-agent at a pinentry that opens its own window:
+
+| Platform | Pinentry | Install |
+|---|---|---|
+| macOS | `pinentry-mac` | `wb tools install pinentry` |
+| Linux, GNOME | `pinentry-gnome3` | Your package manager. Fedora installs it with GNOME. |
+| Linux, KDE | `pinentry-qt` | Your package manager. |
+
+```sh
+gpg-agent-pinentry                                   # which one gpg-agent uses now
+gpg-agent-pinentry "$(command -v pinentry-mac)"      # set one
+gpg-test-sign                                        # check, with the key git uses here
+```
+
+`gpg-agent-pinentry` with a path writes one `pinentry-program` line to `gpg-agent.conf` (in `$GNUPGHOME`, `~/.gnupg` by default), between two marker comments, and stops the running agent so the next gpg command starts one that reads it. It backs the file up first, as `gpg-agent.conf.workbench-<date>.bak`, and changes no other line. If the file already names another pinentry, it says so and changes nothing. To change it anyway, add `--replace`: the old line stays in the file, commented out.
+
+On Fedora with GNOME, `/usr/bin/pinentry` normally resolves to `pinentry-gnome3` (`readlink -f /usr/bin/pinentry` shows which), so a Fedora workstation usually needs nothing here.
+
+To undo it, delete the marked block from `gpg-agent.conf`, or restore the backup, then run `gpg-agent-restart`.
+
 ## The agent holds an old state
 
 ```sh
@@ -103,6 +140,8 @@ gpg-list-secret
 If the `[S]` subkey shows as expired, extend it. See [Extend expiry](lifecycle.md#extend-expiry). That needs the master key, so follow the loop in [Key lifecycle](lifecycle.md#the-loop).
 
 If git is signing with the master key's ID instead of the subkey's, see [Commit signing](https://github.com/GingerGraham/workbench-git/blob/main/docs/signing.md).
+
+`gpg-test-sign` signs a test line with the key git uses where you run it, so it tells a gpg problem from a git one. If it works and `git commit` still fails, check the format git uses in that folder: `git config --show-origin gpg.format` should say `openpgp`. A global `ssh` from 1Password's commit signing hands your GPG key to the SSH signer. [Commit signing](https://github.com/GingerGraham/workbench-git/blob/main/docs/signing.md#the-format-always-comes-with-the-key) explains the fix.
 
 ## "No secret key" when changing a key
 

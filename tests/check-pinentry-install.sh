@@ -93,12 +93,17 @@ else
     fail "Linux, frontend only: rc=${rc}, log: $(cat "${LOG}")"
 fi
 
-# 4. macOS: exit 0 and the gpg-agent.conf hint is still given.
+# 4. macOS, nobody to ask: exit 0, gpg-agent.conf untouched, and the
+#    gpg-agent-pinentry command is logged (D162; the offer itself is in
+#    tests/check-gpg-agent-pinentry.sh).
 : > "${LOG}"
 make_bin "${WORK}/mac" pinentry pinentry-mac
-( HOME="${WORK}/home4"; PATH="${WORK}/mac"; WORKBENCH_OS=Mac; install-pinentry ); rc=$?
-if [[ "${rc}" -eq 0 ]] && grep -q "pinentry-program ${WORK}/mac/pinentry-mac" "${LOG}"; then
-    ok "macOS: exit 0 and the pinentry-program hint is logged"
+( HOME="${WORK}/home4"; PATH="${WORK}/mac"; WORKBENCH_OS=Mac
+  _pinentry_can_ask() { return 1; }
+  install-pinentry ); rc=$?
+if [[ "${rc}" -eq 0 && ! -e "${WORK}/home4/.gnupg/gpg-agent.conf" ]] \
+    && grep -qF "gpg-agent-pinentry \"${WORK}/mac/pinentry-mac\"" "${LOG}"; then
+    ok "macOS, no terminal: exit 0, gpg-agent.conf untouched, gpg-agent-pinentry command logged"
 else
     fail "macOS: rc=${rc}, log: $(cat "${LOG}")"
 fi
@@ -106,7 +111,7 @@ fi
 # 5. Linux: the macOS hint is not logged.
 : > "${LOG}"
 ( HOME="${WORK}/home5"; PATH="${WORK}/deb"; WORKBENCH_OS=Linux; WORKBENCH_DISTRO=debian; install-pinentry )
-if ! grep -q "pinentry-program" "${LOG}"; then
+if ! grep -q "pinentry-program\|gpg-agent-pinentry" "${LOG}"; then
     ok "Linux: no macOS pinentry-program hint"
 else
     fail "Linux: macOS hint was logged"

@@ -22,6 +22,9 @@ register:
       tier: tools
     - src: shell/gpg-management.sh
       tier: lazy
+    # gpg-agent-pinentry; also sourced by shell/installers.sh (D162).
+    - src: shell/gpg-agent-conf.sh
+      tier: tools
   installers:
     - src: shell/installers.sh
   getters:
