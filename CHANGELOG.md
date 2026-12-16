@@ -4,6 +4,16 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The check for a missing master key never worked.** On a key that is only
+  `sec#` here, `gpg-add-subkey`, `gpg-extend-expiry` and `gpg-rotate-subkey`
+  now stop and say so, instead of carrying on after gpg's error.
+  `gpg-remove-master` says there is nothing to remove, instead of asking you to
+  confirm a deletion that fails.
+
+## [0.7.0] - 2026-12-16
+
 ### Added
 
 - **`gpg-audit-keys [--all]`** says which of your keys and subkeys are still
@@ -34,11 +44,6 @@ All notable changes to `workbench-gpg` are documented here.
 - **Pressing Enter at the key prompt of `gpg-trust` set ultimate trust on the
   first key in your keyring.** Every command now stops when no key is chosen.
 - `gpg-rotate-subkey` stops when no subkey is entered.
-- **The check for a missing master key never worked.** On a key that is only
-  `sec#` here, `gpg-add-subkey`, `gpg-extend-expiry` and `gpg-rotate-subkey`
-  now stop and say so, instead of carrying on after gpg's error.
-  `gpg-remove-master` says there is nothing to remove, instead of asking you to
-  confirm a deletion that fails.
 
 ## [0.6.2] - 2026-12-16
 
