@@ -4,6 +4,8 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-16
+
 ### Fixed
 
 - `gpg-list-signing-keys`, the pinentry retry in `gpg-create-key`, and
