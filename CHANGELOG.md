@@ -4,6 +4,8 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-16
+
 ### Added
 
 - **`gpg-agent-pinentry [path] [--replace]`** shows which pinentry gpg-agent
