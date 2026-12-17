@@ -4,6 +4,11 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **`gpg-pick-signing-key`** picks a GPG signing key from a list. workbench-git
+  uses it when you give `gpg` as a project's signing key.
+
 ## [0.7.1] - 2026-12-16
 
 ### Fixed

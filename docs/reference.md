@@ -17,6 +17,7 @@ Where a key or a vault item is left out, you get a numbered list: type a number,
 | `gpg-verify <file> [sigfile]` | Verifies a detached signature. It looks for `<file>.sig`, then `<file>.asc`. | Below |
 | `gpg-audit-keys [--all]` | Says which keys and subkeys to replace. `--all` includes other people's public keys. Read-only. Exits `0` when nothing is flagged, `1` when something is, `2` for bad usage or unreadable keys. | [Key lifecycle](lifecycle.md#audit-your-keys) |
 | `gpg-resolve-signing-key <id>` | Prints the `[S]` subkey to use for a key ID. For other modules. | [Commit signing](https://github.com/GingerGraham/workbench-git/blob/main/docs/signing.md) |
+| `gpg-pick-signing-key` | Asks which GPG signing key to use and prints its ID. For other modules. | [Commit signing](https://github.com/GingerGraham/workbench-git/blob/main/docs/signing.md) |
 
 ### Creating and changing keys
 
