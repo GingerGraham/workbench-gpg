@@ -22,6 +22,7 @@
 #   gpg-github-keys       List GPG keys registered on the authenticated GitHub account
 #   gpg-gitlab-keys       List GPG keys registered on the authenticated GitLab account
 #   gpg-resolve-signing-key  Print the [S] signing subkey for a key ID (for workbench-git)
+#   gpg-pick-signing-key  Pick a signing key from a list and print its key ID (for workbench-git)
 
 # Function availability predicates — consumed automatically by
 # _get_functions_in/_get_aliases_in (workbench-core) to hide functions
@@ -47,7 +48,7 @@ _wb_alias_availability --needs "glab and gpg" --install glab _gpg_glab_ready gpg
 # *listing*: static extraction can't see that runtime guard either).
 _wb_declare_availability gpg gpg-list gpg-list-secret gpg-list-signing-keys \
     gpg-show gpg-verify gpg-card-status gpg-ls gpg-ls-secret \
-    gpg-resolve-signing-key
+    gpg-resolve-signing-key gpg-pick-signing-key
 # The agent helpers use gpgconf, a separate package on some distros.
 _wb_declare_availability gpgconf gpg-agent-restart gpg-agent-forget
 
@@ -250,6 +251,31 @@ _gpg_collect_signing_keys() {
     done < <(gpg --list-secret-keys --with-colons 2>/dev/null)
 }
 
+# _gpg_pick_signing_key <rows>
+# Asks which signing key to publish. <rows> is _gpg_collect_signing_keys'
+# output. Prints the key ID. Returns 1 when the user quits, 2 for a key ID
+# that isn't listed, and 3 with no terminal.
+_gpg_pick_signing_key() {
+    local keys="$1" key_id="" key_ids=""
+
+    if command -v workbench_pick &>/dev/null && command -v workbench_table &>/dev/null; then
+        { printf 'KEY ID\tUID\n'; printf '%s\n' "${keys}"; } \
+            | workbench_pick --prompt "Select key"
+        return $?
+    fi
+
+    _wb_have_tty || return 3
+    printf '%s\n' "${keys}" >&2
+    _read_prompt "  Key ID (q to quit): " key_id
+    case "${key_id}" in ''|q|Q) return 1 ;; esac
+    key_ids="$(cut -f1 <<< "${keys}")"
+    if ! grep -qxF -- "${key_id}" <<< "${key_ids}"; then
+        log_error "Key ID '${key_id}' is not in the list" >&2
+        return 2
+    fi
+    printf '%s\n' "${key_id}"
+}
+
 # _gpg_master_for_key <key-id>
 # Given a key ID/fingerprint (master OR subkey, long-keyid or full fpr,
 # case-insensitive, optional "0x" prefix already stripped by caller),
@@ -415,6 +441,29 @@ _gpg_resolve_signing_key() {
 # it's defined. Stable interface: keep its name and behaviour.
 gpg-resolve-signing-key() {
     _gpg_resolve_signing_key "$@"
+}
+
+# gpg-pick-signing-key
+# Asks which [S] signing subkey in your keyring to use and prints its long
+# key ID, the form gpg-list-signing-keys shows. For other modules:
+# workbench-git's "gpg" signing-key keyword calls it when it is defined.
+# Stable interface: keep its name, output and return codes. The list and
+# the question go to the terminal; only the key ID goes to stdout.
+# Returns 0 with the key ID; 1 when gpg is missing, there is no signing key,
+# or the user gives up; 2 for a typed key ID that isn't listed (only
+# without workbench_pick); 3 when there is no terminal.
+gpg-pick-signing-key() {
+    local keys=""
+    if ! command -v gpg &>/dev/null; then
+        log_error "gpg is not installed" >&2
+        return 1
+    fi
+    keys="$(_gpg_collect_signing_keys)"
+    if [[ -z "${keys}" ]]; then
+        log_error "No GPG signing keys in your keyring. gpg-create-key makes one; gpg-list-signing-keys lists them." >&2
+        return 1
+    fi
+    _gpg_pick_signing_key "${keys}"
 }
 
 # gpg-gitlab-keys

@@ -359,31 +359,6 @@ _gpg_prompt_key_id() {
     printf '%s\n' "${key_id}"
 }
 
-# _gpg_pick_signing_key <rows>
-# Asks which signing key to publish. <rows> is _gpg_collect_signing_keys'
-# output. Prints the key ID. Returns 1 when the user quits, 2 for a key ID
-# that isn't listed, and 3 with no terminal.
-_gpg_pick_signing_key() {
-    local keys="$1" key_id="" key_ids=""
-
-    if command -v workbench_pick &>/dev/null && command -v workbench_table &>/dev/null; then
-        { printf 'KEY ID\tUID\n'; printf '%s\n' "${keys}"; } \
-            | workbench_pick --prompt "Select key"
-        return $?
-    fi
-
-    _wb_have_tty || return 3
-    printf '%s\n' "${keys}" >&2
-    _read_prompt "  Key ID (q to quit): " key_id
-    case "${key_id}" in ''|q|Q) return 1 ;; esac
-    key_ids="$(cut -f1 <<< "${keys}")"
-    if ! grep -qxF -- "${key_id}" <<< "${key_ids}"; then
-        log_error "Key ID '${key_id}' is not in the list" >&2
-        return 2
-    fi
-    printf '%s\n' "${key_id}"
-}
-
 # ── Key creation ──────────────────────────────────────────────────────────────
 
 # gpg-create-key
