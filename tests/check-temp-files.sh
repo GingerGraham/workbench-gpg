@@ -3,6 +3,7 @@
 # Plain bash, numbered OK:/FAIL: checks, no framework. Guards: no predictable
 # /tmp paths for secrets, EXIT/INT/TERM cleanup, revocation certs created
 # 0600 from the start, and set -u-safe empty-array expansions (bash < 4.4).
+# The trap guard is also checked under zsh, where trap behaves differently.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -158,6 +159,70 @@ if bash -c 'set -u; a=(); for x in ${a[@]+"${a[@]}"}; do :; done; echo ok' 2>/de
     ok "\${arr[@]+...} idiom is safe on an empty array under set -u"
 else
     fail "empty-array idiom failed under set -u"
+fi
+
+# ── zsh ─────────────────────────────────────────────────────────────────────
+# The same file is sourced into zsh, where trap differs: no `trap -p`, and an
+# EXIT trap set inside a function runs when that function returns. The guard
+# used to print "command not found: -p", delete the file as soon as it
+# returned (the caller then recreated it 0644), and save nothing.
+
+# The structural-tests job doesn't install zsh, so install it on a CI Linux
+# runner that lacks it (D95).
+if ! command -v zsh >/dev/null 2>&1 && [[ -n "${CI:-}" ]] && command -v apt-get >/dev/null 2>&1; then
+    sudo -n apt-get update -q >/dev/null 2>&1 && sudo -n apt-get install -y -q zsh >/dev/null 2>&1
+fi
+
+if command -v zsh >/dev/null 2>&1; then
+    # shellcheck disable=SC2016  # expanded by zsh, not here
+    zsh_out="$(SRC="${SRC}" WORK="${work}" TMPDIR="${work}" zsh -f -c '
+        _wb_declare_availability() { :; }
+        _wb_alias_availability() { :; }
+        log_info()  { :; }
+        log_warn()  { :; }
+        log_error() { :; }
+        source "${SRC}" || exit 9
+        trap "echo mine" INT
+        caller() {
+            local f
+            f="$(_gpg_tmp_new gpg-zsh)" || return 1
+            _gpg_tmp_guard "${f}"
+            if [[ -e "${f}" ]]; then
+                echo "after-guard=exists mode=$(stat -c %a "${f}" 2>/dev/null || stat -f %Lp "${f}")"
+            else
+                echo "after-guard=deleted"
+            fi
+            # Through a file: zsh clears traps inside $(...) subshells.
+            trap >| "${WORK}/zsh-traps"
+            echo "int-trap=$(grep -c "${f}.* INT\$" "${WORK}/zsh-traps")"
+            echo "saved=${_GPG_SAVED_TRAPS}"
+            _gpg_tmp_release "${f}"
+            [[ -e "${f}" ]] && echo "after-release=exists" || echo "after-release=gone"
+        }
+        caller
+        echo "traps-after:"
+        trap
+    ' 2>&1)"
+    zsh_has() {
+        case "${zsh_out}" in
+            *"$2"*) ok "$1" ;;
+            *) fail "$1 — expected '$2' in: ${zsh_out}" ;;
+        esac
+    }
+    case "${zsh_out}" in
+        *"command not found"*) fail "zsh: guard ran a command that does not exist: ${zsh_out}" ;;
+        *) ok "zsh: guard prints no 'command not found'" ;;
+    esac
+    zsh_has "zsh: temp file survives the guard's return, still 0600" "after-guard=exists mode=600"
+    zsh_has "zsh: guard installs an INT trap that removes the temp file" "int-trap=1"
+    zsh_has "zsh: guard saves the caller's INT trap" "saved=trap -- 'echo mine' INT"
+    zsh_has "zsh: release removes the temp file" "after-release=gone"
+    zsh_has "zsh: release restores the caller's INT trap" "traps-after:
+trap -- 'echo mine' INT"
+elif [[ -n "${CI:-}" ]]; then
+    fail "zsh is not installed; the zsh checks did not run"
+else
+    echo "SKIP: zsh not installed — zsh checks not run"
 fi
 
 if [[ "${FAILED}" -eq 0 ]]; then
