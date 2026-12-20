@@ -4,6 +4,8 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-20
+
 ### Fixed
 
 - **The 1Password commands work with the desktop app integration.**
