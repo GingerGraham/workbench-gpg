@@ -37,7 +37,7 @@ wb tools install 1password       # the desktop app, if you want biometric unlock
 op signin                        # not needed with the desktop app integration
 ```
 
-With the desktop app, turn on **Settings → Developer → Integrate with 1Password CLI**, then run any `op` command to authenticate. A service account token in `OP_SERVICE_ACCOUNT_TOKEN` also works.
+With the desktop app, turn on **Settings → Developer → Integrate with 1Password CLI**. The 1Password commands then ask the app to authorise the terminal when they start. A service account token in `OP_SERVICE_ACCOUNT_TOKEN` also works.
 
 The 1Password functions take `--vault <name>` to choose a vault. Without it, `op` uses its default vault.
 

@@ -234,18 +234,25 @@ _gpg_require_op() {
 }
 
 _gpg_op_logged_in() {
-    # op whoami exits 0 when the desktop app integration is active and
-    # authenticated, non-zero otherwise. We accept both service-account
-    # tokens (OP_SERVICE_ACCOUNT_TOKEN set) and app integration.
+    # A service account token needs no interactive sign-in.
     if [[ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]]; then
         return 0
     fi
-    if ! op whoami &>/dev/null 2>&1; then
+    # Not `op whoami`: under the desktop app integration it reports
+    # "account is not signed in" even after the app has authorised this
+    # terminal, so it failed every desktop-app user. `op vault list`
+    # authenticates through whichever method is set up (desktop app,
+    # `op signin` session), and the app prompts here if it needs to.
+    # stderr is kept for the message; stdout (the vault list) is dropped.
+    local op_err
+    if ! op_err="$(op vault list --format=json 2>&1 >/dev/null)"; then
         log_error "1Password CLI is not authenticated"
+        [[ -n "${op_err}" ]] && log_error "op: ${op_err}"
         log_error "Enable: 1Password → Settings → Developer → Integrate with 1Password CLI"
-        log_error "Then run any op command to trigger authentication"
+        log_error "Or sign in with: eval \$(op signin)"
         return 1
     fi
+    return 0
 }
 
 _gpg_require_python3() {
@@ -1100,16 +1107,42 @@ _gpg_tmp_new() {
 }
 
 # _gpg_tmp_guard <file>
-# Arrange for <file> to be removed on EXIT/INT/TERM, saving any traps the
-# caller already had (this file is sourced into interactive shells, so it
-# must not clobber them). Pair with _gpg_tmp_release on every return path.
+# Arrange for <file> to be removed on EXIT/INT/TERM (bash) or INT/TERM
+# (zsh), saving any traps the caller already had (this file is sourced into
+# interactive shells, so it must not clobber them). Pair with
+# _gpg_tmp_release on every return path.
+#
+# zsh differs from bash in two ways that matter here:
+#   - zsh's trap has no -p. `trap -p ...` set "-p" as the trap command, so
+#     the subshell printed "command not found: -p" on exit and nothing was
+#     saved.
+#   - zsh runs an EXIT trap set inside a function when that function
+#     returns. Set here, it deleted <file> as soon as this guard returned,
+#     and the caller then recreated it at its default umask (0644).
+# So under zsh no EXIT trap is set (every caller already calls
+# _gpg_tmp_release on each return path), and the existing INT/TERM traps are
+# read from `trap` written to a private file: zsh clears traps inside $(...)
+# subshells, so $(trap) would always be empty. Only single-line trap commands
+# are saved; a multi-line one is not restored.
 #
 # NOTE: the INT/TERM trap only removes the file; it does not abort the
 # running function. On Ctrl-C in an interactive shell the file is gone but
 # the function keeps going, so later steps may fail on the missing file.
 # To abort fully, run the command in a subshell or close the shell. See
-# README "Temp files and Ctrl-C".
+# docs/troubleshooting.md, "Interrupting a command with Ctrl-C".
 _gpg_tmp_guard() {
+    if [[ -n "${ZSH_VERSION:-}" ]]; then
+        local traps_file
+        _GPG_SAVED_TRAPS=""
+        if traps_file="$(_gpg_tmp_new gpg-traps)"; then
+            trap >| "${traps_file}"
+            _GPG_SAVED_TRAPS="$(grep -E ' (INT|TERM)$' "${traps_file}")"
+            rm -f "${traps_file}"
+        fi
+        # shellcheck disable=SC2064  # expand the path now, deliberately
+        trap "rm -f '$1'" INT TERM
+        return 0
+    fi
     _GPG_SAVED_TRAPS="$(trap -p EXIT INT TERM)"
     # shellcheck disable=SC2064  # expand the path now, deliberately
     trap "rm -f '$1'" EXIT INT TERM

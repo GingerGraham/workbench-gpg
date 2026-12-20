@@ -4,6 +4,23 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The 1Password commands work with the desktop app integration.**
+  `gpg-export-1password` and `gpg-import-1password` checked the sign-in with
+  `op whoami`, which reports `account is not signed in` under the desktop app
+  integration even after the app has authorised the terminal. Every
+  desktop-app user got `1Password CLI is not authenticated`. The check now
+  uses `op vault list`, which also brings up the app's prompt if needed, and
+  shows `op`'s own error when it fails.
+- **`gpg-create-key`, `gpg-push-github` and `gpg-push-gitlab` under zsh.**
+  The temp-file guard used `trap -p`, which zsh doesn't have: it printed
+  `command not found: -p` and saved none of your traps. It also set an
+  `EXIT` trap inside a function, which zsh runs when that function returns,
+  so the private temp file was deleted at once and recreated readable by
+  others (0644) instead of 0600. Under zsh the guard now saves your
+  `INT`/`TERM` traps correctly and sets no `EXIT` trap. bash is unchanged.
+
 ## [0.8.0] - 2026-12-17
 
 ### Added

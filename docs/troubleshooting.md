@@ -162,7 +162,7 @@ The listing shows `sec#`, so the master key is not on this machine. Adding a UID
 |---|---|
 | `BW_SESSION is not set` or `Bitwarden vault is not unlocked` | Run `bw-unlock` in this shell. The message names the command to use if workbench-security isn't installed. |
 | `Bitwarden CLI (bw) is not installed` | `wb tools install bw-cli`. |
-| `1Password CLI is not authenticated` | Turn on **Settings → Developer → Integrate with 1Password CLI** in the desktop app, or set `OP_SERVICE_ACCOUNT_TOKEN`. |
+| `1Password CLI is not authenticated` | The next line shows `op`'s own error. Turn on **Settings → Developer → Integrate with 1Password CLI** in the desktop app and approve its prompt, sign in with `eval $(op signin)`, or set `OP_SERVICE_ACCOUNT_TOKEN`. |
 | `No matching note found or note is empty` | Check the name. Run the import with no argument to list items that contain `GPG`. |
 | `No terminal to ask on` | A command had to ask which key or item you mean. Pass the fingerprint, key ID, full item name or item ID as an argument. |
 | `Bitwarden backup INCOMPLETE` | Do not remove the master key. Fix the cause, such as a locked vault, and run the export again. It updates items, it does not duplicate them. |
@@ -191,7 +191,7 @@ Some commands write temporary files while they work. What happens when you press
 
 These write one private temporary file: the key-generation parameters, or the exported public key. It is created by `mktemp`, readable by you only, in `$TMPDIR` or `/tmp`.
 
-- **It is removed** when the function ends normally, and on `EXIT`, `INT` (Ctrl-C) and `TERM`. Any trap you already had for those is saved and restored afterwards.
+- **It is removed** when the function ends normally, and on `INT` (Ctrl-C) and `TERM`. In bash it is also removed on `EXIT`. zsh runs an `EXIT` trap set inside a function as soon as that function returns, so none is set there. Any trap you already had for those signals is saved and restored afterwards. In zsh, a trap whose command spans several lines is not restored.
 - **In an interactive shell, Ctrl-C removes the file but does not stop the function.** Later steps still run, and may fail because the file is gone. For example, an upload or a key generation fails. Nothing is left on disk. The function just does not stop.
 - **What you will see** is an error message after Ctrl-C, not a half-written secret.
 - **Check before you retry.** Run `gpg-list-secret`, or look at your provider's key settings, to see whether the step finished.
