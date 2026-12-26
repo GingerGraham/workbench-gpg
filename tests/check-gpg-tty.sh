@@ -106,11 +106,15 @@ for loop_shell in "bash --norc" "zsh -f"; do
     command -v "${loop_shell%% *}" >/dev/null 2>&1 || { echo "SKIP: ${loop_shell%% *} not installed"; continue; }
     command -v script >/dev/null 2>&1 || { echo "SKIP: no script command for a pty"; break; }
     for inherited in "" "/dev/pts/9999"; do
-        loop_out="$(run_pty "GPG_TTY='${inherited}' ${loop_shell} '${work}/loop.sh'" | grep '^LOOP=')"
+        # BSD script, with stdin at EOF, puts "^D" and backspaces in front of
+        # the first line, so the match isn't anchored to the start of a line.
+        raw_out="$(run_pty "GPG_TTY='${inherited}' ${loop_shell} '${work}/loop.sh'")"
+        loop_out="$(grep -o 'LOOP=.*' <<< "${raw_out}")"
         if [[ "${loop_out}" == "LOOP=match" ]]; then
             ok "${loop_shell%% *}, stdin a pipe, inherited '${inherited}': GPG_TTY is this terminal"
         else
             fail "${loop_shell%% *}, stdin a pipe, inherited '${inherited}': got '${loop_out}'"
+            printf '%s\n' "${raw_out}" | cat -v
         fi
     done
 done
