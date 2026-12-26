@@ -4,6 +4,8 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-26
+
 ### Fixed
 
 - **`GPG_TTY` is set in every new terminal.** It was never set at shell start,
