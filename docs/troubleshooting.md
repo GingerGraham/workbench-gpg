@@ -63,7 +63,9 @@ gpg: signing failed: Inappropriate ioctl for device
 
 The same cause can show as `gpg: agent_genkey failed: Inappropriate ioctl for device` when you add a subkey or create a key.
 
-workbench sets `GPG_TTY` when it loads in a terminal. It leaves it alone when it loads without one. Every function here that prompts for a passphrase also sets it at the moment you run it, and tells the running agent.
+workbench sets `GPG_TTY` in every terminal, replacing a value inherited from another one. A shell with no terminal keeps the value it has. Every function here that prompts for a passphrase also sets it at the moment you run it, and tells the running agent.
+
+On macOS, a terminal pinentry is often the underlying problem. `gpg-agent-pinentry` shows which pinentry gpg-agent uses and how to switch to a dialog, which needs no `GPG_TTY`.
 
 Check and fix it:
 
@@ -73,13 +75,7 @@ export GPG_TTY=$(tty)
 gpg-connect-agent updatestartuptty /bye
 ```
 
-To set it for every shell, add this to `~/.config/workbench/local/settings.sh`:
-
-```sh
-if [ -t 0 ]; then export GPG_TTY=$(tty); fi
-```
-
-The test matters. Without a terminal, `tty` prints `not a tty`, and that text would be handed to pinentry as a device name. workbench removes a leftover `not a tty` value for you.
+workbench removes a leftover `not a tty` value, which gpg would hand to pinentry as a device name.
 
 If a passphrase prompt is cancelled, the function prints the value `GPG_TTY` has and these two commands.
 

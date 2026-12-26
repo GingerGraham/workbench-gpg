@@ -103,6 +103,20 @@ run_suite() { # <shell>
         && grep -qx 'RC 0' "${WORK}/out.log" && [[ ! -e "${WORK}/home/.gnupg" ]] \
         && ok "${tag} with nothing set: says so, suggests pinentry-mac when installed, creates nothing" || { fail "${tag} show, nothing set"; show; }
 
+    # macOS without pinentry-mac: the default only works in a terminal, so say
+    # how to get the dialog. A PATH of its own keeps a real pinentry-mac out.
+    local nopm="${WORK}/nopm-bin" tool
+    mkdir -p "${nopm}"
+    for tool in awk grep sed tail; do ln -sf "$(command -v "${tool}")" "${nopm}/${tool}"; done
+    reset_home
+    run_driver "${sh}" "PATH='${nopm}'; WORKBENCH_OS=Mac; gpg-agent-pinentry; echo \"RC \$?\""
+    grep -qF 'wb tools install pinentry' "${WORK}/out.log" && grep -qx 'RC 0' "${WORK}/out.log" \
+        && ok "${tag} macOS, no pinentry-mac: says to run wb tools install pinentry" || { fail "${tag} macOS hint"; show; }
+    reset_home
+    run_driver "${sh}" "PATH='${nopm}'; WORKBENCH_OS=Linux; gpg-agent-pinentry"
+    grep -q 'built-in default' "${WORK}/out.log" && ! grep -qF 'wb tools install pinentry' "${WORK}/out.log" \
+        && ok "${tag} Linux, no pinentry-mac: no macOS hint" || { fail "${tag} Linux, no macOS hint"; show; }
+
     # ── 2. set, no file and no directory yet ─────────────────────────────────
     reset_home
     run_driver "${sh}" "gpg-agent-pinentry '${PM}'; echo \"RC \$?\""

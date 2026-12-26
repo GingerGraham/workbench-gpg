@@ -4,6 +4,16 @@ All notable changes to `workbench-gpg` are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`GPG_TTY` is set in every new terminal.** It was never set at shell start,
+  so a terminal pinentry had no terminal to draw on and a commit could fail
+  with `Inappropriate ioctl for device`. A value inherited from another
+  terminal is now replaced.
+- **On macOS, only `pinentry-mac` counts as installed.** The terminal-only
+  `pinentry` that Homebrew's gnupg brings no longer does, and
+  `gpg-agent-pinentry` says how to install `pinentry-mac`.
+
 ## [0.8.1] - 2026-12-20
 
 ### Fixed

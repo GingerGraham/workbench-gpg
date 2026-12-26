@@ -169,5 +169,11 @@ _pinentry_offer_mac_agent() {
 }
 
 installed-pinentry() {
-    command -v pinentry &>/dev/null || command -v pinentry-mac &>/dev/null || [[ -x "${HOME}/.local/bin/pinentry" ]]
+    # On macOS the tool this installs is pinentry-mac. Homebrew's gnupg brings
+    # a terminal-only `pinentry` with it, which must not count as installed.
+    if [[ "${WORKBENCH_OS:-}" == "Mac" ]]; then
+        command -v pinentry-mac &>/dev/null
+        return
+    fi
+    command -v pinentry &>/dev/null || [[ -x "${HOME}/.local/bin/pinentry" ]]
 }
