@@ -22,6 +22,10 @@ trap 'rm -rf "${work}"' EXIT
 # gpg.sh gets past its `command -v gpg` guard on any host.
 printf '#!/bin/sh\nexit 0\n' > "${work}/gpg"
 chmod +x "${work}/gpg"
+# Fake ps reporting no controlling terminal, so the /dev/null checks give the
+# same result when the suite itself is run from a terminal.
+printf '#!/bin/sh\necho "?"\n' > "${work}/ps"
+chmod +x "${work}/ps"
 cat > "${work}/stubs.sh" <<'STUBS'
 _wb_declare_availability() { :; }
 _wb_alias_availability() { :; }
@@ -71,10 +75,50 @@ else
     fail "inherited valid GPG_TTY changed: got '${out}'"
 fi
 
+# ── Through the loader's read loop, on a real terminal ──────────────────────
+# workbench-core sources modules inside `while read … done < <(…)`, so stdin
+# is a pipe at source time even in a terminal. That left GPG_TTY unset in
+# every shell. The real ps is used here, not the stub.
+
+# run_pty <command> — GNU script takes -c <command>; BSD/macOS script takes
+# <file> <command...>.
+run_pty() {
+    if script -qec true /dev/null >/dev/null 2>&1 </dev/null; then
+        script -qec "$1" /dev/null </dev/null 2>&1
+    else
+        script -q /dev/null bash -c "$1" </dev/null 2>&1
+    fi | tr -d '\r'
+}
+
+mkdir -p "${work}/gpg-only"
+cp "${work}/gpg" "${work}/gpg-only/gpg"
+cat > "${work}/loop.sh" <<LOOP
+PATH='${work}/gpg-only':\$PATH
+source '${work}/stubs.sh'
+workbench_alias_define() { :; }
+while IFS= read -r file; do
+    source "\${file}"
+done < <(printf '%s\n' '${GPG_SH}')
+if [[ "\${GPG_TTY:-}" == "\$(tty)" ]]; then echo "LOOP=match"; else echo "LOOP=[\${GPG_TTY:-}]"; fi
+LOOP
+
+for loop_shell in "bash --norc" "zsh -f"; do
+    command -v "${loop_shell%% *}" >/dev/null 2>&1 || { echo "SKIP: ${loop_shell%% *} not installed"; continue; }
+    command -v script >/dev/null 2>&1 || { echo "SKIP: no script command for a pty"; break; }
+    for inherited in "" "/dev/pts/9999"; do
+        loop_out="$(run_pty "GPG_TTY='${inherited}' ${loop_shell} '${work}/loop.sh'" | grep '^LOOP=')"
+        if [[ "${loop_out}" == "LOOP=match" ]]; then
+            ok "${loop_shell%% *}, stdin a pipe, inherited '${inherited}': GPG_TTY is this terminal"
+        else
+            fail "${loop_shell%% *}, stdin a pipe, inherited '${inherited}': got '${loop_out}'"
+        fi
+    done
+done
+
 # ── Static: no unguarded tty calls left ─────────────────────────────────────
 
 if grep -nE '\$\(tty( 2>/dev/null)?( \|\| [^)]*)?\)' "${GPG_SH}" "${MGMT_SH}" \
-        | grep -v '^[0-9]*:[[:space:]]*#' | grep -vE 'GPG_TTY=|export GPG_TTY=' >/dev/null; then
+        | grep -v '^[0-9]*:[[:space:]]*#' | grep -vE '(GPG_TTY|tty_path)=' >/dev/null; then
     fail "a tty call exists outside a GPG_TTY assignment"
 else
     ok "every tty call is a GPG_TTY assignment"
@@ -90,7 +134,7 @@ for f in "${GPG_SH}" "${MGMT_SH}"; do
             *"[[ -t 0 ]]"*) ;;
             *) unguarded=$((unguarded + 1)); echo "      unguarded: ${f##*/}:${lineno}" ;;
         esac
-    done < <(grep -nE '^[[:space:]]*GPG_TTY="\$\(tty' "${f}")
+    done < <(grep -nE '^[[:space:]]*(GPG_TTY|tty_path)="\$\(tty' "${f}")
 done
 if [[ ${unguarded} -eq 0 ]]; then
     ok "every GPG_TTY=\$(tty) assignment is guarded by [[ -t 0 ]]"

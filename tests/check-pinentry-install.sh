@@ -127,6 +127,29 @@ else
     fail "no pinentry after install: rc=${rc}, log: $(cat "${LOG}")"
 fi
 
+# 7. macOS: Homebrew gnupg's terminal `pinentry` alone is not "installed".
+make_bin "${WORK}/mac-generic" pinentry
+if ( HOME="${WORK}/home7"; PATH="${WORK}/mac-generic"; WORKBENCH_OS=Mac; installed-pinentry ); then
+    fail "macOS, only pinentry: reported as installed"
+else
+    ok "macOS, only pinentry: not installed"
+fi
+
+# 8. macOS with pinentry-mac: installed.
+make_bin "${WORK}/mac-only" pinentry-mac
+if ( HOME="${WORK}/home8"; PATH="${WORK}/mac-only"; WORKBENCH_OS=Mac; installed-pinentry ); then
+    ok "macOS, pinentry-mac: installed"
+else
+    fail "macOS, pinentry-mac: reported as not installed"
+fi
+
+# 9. Linux: the generic pinentry alone still counts.
+if ( HOME="${WORK}/home9"; PATH="${WORK}/mac-generic"; WORKBENCH_OS=Linux; installed-pinentry ); then
+    ok "Linux, only pinentry: installed"
+else
+    fail "Linux, only pinentry: reported as not installed"
+fi
+
 echo
 if [[ "${FAILED}" -eq 0 ]]; then
     echo "All ${check_no} checks passed."

@@ -161,6 +161,10 @@ gpg-agent-pinentry() {
             if command -v pinentry-mac &>/dev/null; then
                 echo "To ask in a macOS dialog, including from IDEs and GUI clients:"
                 echo "  gpg-agent-pinentry \"$(command -v pinentry-mac)\""
+            elif [[ "${WORKBENCH_OS:-}" == "Mac" ]]; then
+                echo "On macOS that default only works in a terminal. For a macOS dialog,"
+                echo "which also works from IDEs and GUI clients:"
+                echo "  wb tools install pinentry"
             fi
         fi
         return 0

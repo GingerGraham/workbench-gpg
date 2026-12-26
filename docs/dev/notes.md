@@ -52,7 +52,7 @@ The vault exports use `_gpg_secret_tmpdir`: a fresh mode 0700 directory under `$
 
 - `_array_get` gives 1-based array access in bash and zsh. It is local to this module. Promote it to core if another module needs it.
 - `_gpg_resolve_keyserver_candidates` is self-contained, with no Core API calls, so it can be sourced and tested alone (`tests/check-gpg-push-keyserver.sh`). It uses `tr` rather than `shopt`, because the file is sourced into zsh too.
-- The passphrase gate sets `GPG_TTY` at call time. At source time stdin may not be a terminal, and `tty` then prints `not a tty` to standard output.
+- stdin is never the terminal at source time: the core loader sources module files inside a `while read` loop. So `gpg.sh` finds the terminal from `$TTY` (zsh) or `ps` (bash), not from `tty`. The passphrase gate still sets `GPG_TTY` at call time, when stdin is the terminal.
 
 ## Origin
 

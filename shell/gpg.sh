@@ -619,18 +619,42 @@ gpg-card-status() {
 }
 
 # ── GPG_TTY export (required for pinentry-curses on non-X11 terminals) ────────
-# This runs at source time so the variable is set correctly for this session.
-# Only trust `tty` when stdin is a terminal: otherwise it prints "not a tty"
-# to stdout (redirecting stderr doesn't hide that), and gpg would hand that
-# string to pinentry as a device path. The loader can source this file with
-# stdin redirected, so an unset GPG_TTY here is normal; the passphrase gate
-# in gpg-management.sh sets it at call time, when stdin is the terminal.
-if [[ -t 0 ]]; then
-    GPG_TTY="$(tty)"
-elif [[ "${GPG_TTY:-}" == "not a tty" ]]; then
-    # Left over from an earlier shell that captured the bad value.
-    unset GPG_TTY
-fi
-if [[ -n "${GPG_TTY:-}" ]]; then
-    export GPG_TTY
-fi
+# _gpg_current_tty — the device path of the terminal this shell runs in, or
+# nothing and exit 1 when it has none. stdin can't be relied on: the
+# workbench-core loader sources modules inside a read loop, so at shell start
+# stdin is the loader's list, never the terminal. zsh keeps the path in $TTY.
+# bash has no equivalent, so ask ps for the shell's controlling terminal.
+# `tty </dev/tty` is no use: it prints "/dev/tty", which means nothing to
+# gpg-agent, a daemon with no terminal of its own.
+_gpg_current_tty() {
+    local tty_path=""
+    if [[ -n "${ZSH_VERSION:-}" ]]; then
+        tty_path="${TTY:-}"
+    elif [[ -t 0 ]]; then
+        tty_path="$(tty)"
+    elif command -v ps &>/dev/null; then
+        tty_path="$(ps -o tty= -p "$$" 2>/dev/null | tr -d '[:space:]')"
+        case "${tty_path}" in
+            ''|'?'*|-) return 1 ;;
+            /*) ;;
+            *) tty_path="/dev/${tty_path}" ;;
+        esac
+    fi
+    [[ -c "${tty_path}" ]] || return 1
+    printf '%s\n' "${tty_path}"
+}
+
+# _gpg_export_tty — point GPG_TTY at this shell's terminal. A value inherited
+# from another terminal is replaced. With no terminal, GPG_TTY is left alone,
+# except for a leftover "not a tty", which gpg would use as a device path.
+_gpg_export_tty() {
+    local tty_path
+    if tty_path="$(_gpg_current_tty)"; then
+        export GPG_TTY="${tty_path}"
+    elif [[ "${GPG_TTY:-}" == "not a tty" ]]; then
+        unset GPG_TTY
+    fi
+    return 0
+}
+
+_gpg_export_tty
